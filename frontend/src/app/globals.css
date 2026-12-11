@@ -185,3 +185,51 @@ body {
     color: var(--foreground);
   }
 }
+
+@media print {
+  :root {
+    color-scheme: light;
+    --background: #ffffff;
+    --foreground: #111214;
+    --surface-raised: #ffffff;
+    --surface-muted: #f4f4f2;
+    --border-subtle: #dededb;
+    --text-muted: #55585c;
+  }
+
+  body,
+  .app-shell {
+    min-height: 0;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #111214 !important;
+  }
+
+  header,
+  button,
+  form,
+  [role="dialog"],
+  .no-print {
+    display: none !important;
+  }
+
+  .surface-panel {
+    break-inside: avoid;
+    border-color: #dededb !important;
+    background: #ffffff !important;
+  }
+
+  .surface-muted {
+    background: #f4f4f2 !important;
+  }
+
+  .accent-ink,
+  .text-muted {
+    color: #333333 !important;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+}
