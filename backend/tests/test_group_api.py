@@ -91,6 +91,20 @@ def test_group_dashboard_create_members_and_record_settlement(client: TestClient
         assert response.status_code == 201
         member_ids.append(response.json()["id"])
 
+    checklist = client.post(
+        f"/api/groups/{group['id']}/checklist-items",
+        json={
+            "title": "Download tickets",
+            "category": "documents",
+            "assignee_id": member_ids[0],
+        },
+    )
+    note = client.post(
+        f"/api/groups/{group['id']}/notes",
+        json={"title": "Meet-up", "body": "Main station at 09:00"},
+    )
+    assert checklist.status_code == note.status_code == 201
+
     expense = client.post(
         f"/api/groups/{group['id']}/transactions",
         json={
@@ -132,6 +146,8 @@ def test_group_dashboard_create_members_and_record_settlement(client: TestClient
     settled_dashboard = client.get(f"/api/groups/{group['id']}").json()
     assert settled_dashboard["suggested_settlements"] == []
     assert [balance["balance_minor"] for balance in settled_dashboard["balances"]] == [0, 0]
+    assert settled_dashboard["checklist_items"][0]["assignee_id"] == member_ids[0]
+    assert settled_dashboard["notes"][0]["title"] == "Meet-up"
 
 
 def test_group_accent_is_persisted_and_returned_in_dashboard_and_invite(client: TestClient):
