@@ -37,11 +37,18 @@ class Group(Base):
             "length(base_currency) = 3 AND base_currency = upper(base_currency)",
             name="ck_groups_base_currency",
         ),
+        CheckConstraint(
+            "accent_color IN ('terracotta', 'forest', 'cobalt', 'slate')",
+            name="ck_groups_accent_color",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     base_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    accent_color: Mapped[str] = mapped_column(
+        String(12), nullable=False, default="forest", server_default="'forest'"
+    )
     share_token: Mapped[str] = mapped_column(
         String(64), nullable=False, unique=True, default=lambda: token_urlsafe(32)
     )

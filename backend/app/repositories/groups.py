@@ -17,6 +17,7 @@ from ..models.entities import utc_now
 TransactionType = Literal["expense", "transfer", "income"]
 AllocationMap = Mapping[str, int]
 _TRANSACTION_TYPES = {"expense", "transfer", "income"}
+_GROUP_ACCENT_COLORS = {"terracotta", "forest", "cobalt", "slate"}
 _CURRENCY_EXPONENTS = {
     "BIF": 0, "CLP": 0, "DJF": 0, "GNF": 0, "ISK": 0, "JPY": 0,
     "KMF": 0, "KRW": 0, "PYG": 0, "RWF": 0, "UGX": 0, "UYI": 0,
@@ -52,6 +53,14 @@ def _currency(value: str, label: str = "Currency") -> str:
     if len(currency) != 3 or not currency.isascii() or not currency.isalpha():
         raise RepositoryError(f"{label} must be a three-letter currency code")
     return currency
+
+
+def _accent_color(value: str) -> str:
+    if value not in _GROUP_ACCENT_COLORS:
+        raise RepositoryError(
+            "Accent color must be terracotta, forest, cobalt, or slate"
+        )
+    return value
 
 
 def _positive_amount(amount: int, label: str) -> int:
@@ -165,11 +174,17 @@ def create_group(
     session: Session,
     name: str,
     base_currency: str = "USD",
+    accent_color: str = "forest",
 ) -> Group:
     name = _required_text(name, "Group name", 120)
     base_currency = _currency(base_currency, "Base currency")
+    accent_color = _accent_color(accent_color)
     with _atomic(session):
-        group = Group(name=name, base_currency=base_currency)
+        group = Group(
+            name=name,
+            base_currency=base_currency,
+            accent_color=accent_color,
+        )
         session.add(group)
         session.flush()
     return group

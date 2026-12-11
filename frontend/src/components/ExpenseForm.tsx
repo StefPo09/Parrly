@@ -178,7 +178,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17201dcc] p-4">
-      <form onSubmit={submit} className="my-auto max-h-[94vh] w-full max-w-[650px] overflow-y-auto rounded-[26px] bg-white p-5 shadow-2xl sm:p-7">
+      <form onSubmit={submit} className="surface-panel my-auto max-h-[94vh] w-full max-w-[650px] overflow-y-auto rounded-[26px] p-5 sm:p-7">
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#85887d]">
@@ -186,18 +186,18 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
             </p>
             <h2 className="mt-1 text-2xl font-black tracking-[-0.04em]">{transaction ? "Update the details" : "Add to the group"}</h2>
           </div>
-          <button type="button" onClick={onCancel} aria-label="Close expense form" className="grid h-9 w-9 place-items-center rounded-full bg-[#f3f4ef] text-lg font-bold text-[#65685e]">×</button>
+          <button type="button" onClick={onCancel} aria-label="Close expense form" className="surface-muted grid h-9 w-9 place-items-center rounded-full text-lg font-bold text-[#65685e]">×</button>
         </div>
 
         {error && <p role="alert" className="mt-4 rounded-xl bg-[#fff0ec] px-4 py-3 text-sm font-semibold text-[#9b422e]">{error}</p>}
 
         <label htmlFor="expense-description" className="mt-5 block text-sm font-bold">What was it for?</label>
-        <input id="expense-description" required maxLength={160} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Dinner, groceries, tickets…" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
+        <input id="expense-description" required maxLength={160} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Dinner, groceries, tickets…" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]" />
 
         {!isTransfer && (
           <>
             <label htmlFor="expense-currency" className="mt-4 block text-sm font-bold">Transaction currency</label>
-            <select id="expense-currency" value={currency} onChange={(event) => setCurrency(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]">
+            <select id="expense-currency" value={currency} onChange={(event) => setCurrency(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]">
               {[...new Set([group.base_currency, ...COMMON_CURRENCIES, ...(transaction ? [transaction.currency] : [])])].map((code) => (
                 <option key={code} value={code}>{code}{code === group.base_currency ? " (group base)" : ""}</option>
               ))}
@@ -205,11 +205,11 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
           </>
         )}
         <label htmlFor="expense-amount" className="mt-4 block text-sm font-bold">Total · {isTransfer ? group.base_currency : currency}</label>
-        <input id="expense-amount" required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={currencyFractionDigits(currency) === 0 ? "0" : "0.00"} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 text-xl font-black outline-none focus:border-[#235c52]" />
+        <input id="expense-amount" required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={currencyFractionDigits(currency) === 0 ? "0" : "0.00"} className="money-amount mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 text-xl font-black outline-none focus:border-[var(--accent)]" />
         {!isTransfer && currency !== group.base_currency && (
           <label htmlFor="exchange-rate" className="mt-3 block text-sm font-bold">
             Manual rate · 1 {currency} = ? {group.base_currency}
-            <input id="exchange-rate" required inputMode="decimal" value={exchangeRate} onChange={(event) => setExchangeRate(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
+            <input id="exchange-rate" required inputMode="decimal" value={exchangeRate} onChange={(event) => setExchangeRate(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]" />
           </label>
         )}
 
@@ -230,7 +230,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
             {group.members.map((member) => {
               const selected = payerIds.includes(member.id);
               return (
-                <label key={member.id} className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 ${selected ? "border-[#235c52] bg-[#f0f5f1]" : "border-[#e5e7e0]"}`}>
+                <label key={member.id} className="accent-choice flex cursor-pointer items-center justify-between rounded-xl px-3 py-2.5">
                   <span className="flex items-center gap-2 text-sm font-semibold">
                     <input type={multiplePayers && !isTransfer ? "checkbox" : "radio"} name="expense-payer" checked={selected} onChange={() => {
                       if (multiplePayers && !isTransfer) toggleId(payerIds, member.id, setPayerIds);
@@ -238,7 +238,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
                     }} />
                     {member.display_name}
                   </span>
-                  {selected && payerShares && <span className="text-xs font-black">{formatMoney(payerShares[payerIds.indexOf(member.id)] ?? 0, currency)}</span>}
+                  {selected && payerShares && <span className="money-amount text-xs font-black">{formatMoney(payerShares[payerIds.indexOf(member.id)] ?? 0, currency)}</span>}
                 </label>
               );
             })}
@@ -261,7 +261,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
           {(customSharers || isTransfer) && (
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {group.members.map((member) => (
-                <label key={member.id} className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#e5e7e0] px-3 py-2.5 text-sm font-semibold">
+                <label key={member.id} className="accent-choice flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold">
                   <input type={isTransfer ? "radio" : "checkbox"} name={isTransfer ? "transfer-recipient" : undefined} checked={sharerIds.includes(member.id)} onChange={() => {
                     if (isTransfer) setSharerIds([member.id]);
                     else toggleId(sharerIds, member.id, setSharerIds);
@@ -290,17 +290,17 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
                     value={splitValues[memberId] ?? (splitMode === "weight" ? "1" : "")}
                     onChange={(event) => setSplitValues({ ...splitValues, [memberId]: event.target.value })}
                     placeholder={splitMode === "exact" ? "0.00" : "1"}
-                    className="w-32 rounded-lg border border-[#dfe1da] bg-white px-3 py-2 text-right text-sm outline-none focus:border-[#235c52]"
+                    className="money-amount w-32 rounded-lg border border-[#dfe1da] bg-[var(--surface-raised)] px-3 py-2 text-right text-sm outline-none focus:border-[var(--accent)]"
                   />
                 </label>
               ))}
             </div>
           )}
 
-          {!isTransfer && <div className="mt-4 rounded-2xl bg-[#f3f4ef] p-4">
+          {!isTransfer && <div className="surface-muted mt-4 rounded-2xl p-4">
             <div className="flex items-center justify-between">
               <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#777a70]">Live split preview</p>
-              {totalMinor !== null && totalMinor > 0 && <p className="text-sm font-black">{formatMoney(totalMinor, currency)}</p>}
+              {totalMinor !== null && totalMinor > 0 && <p className="money-amount text-sm font-black">{formatMoney(totalMinor, currency)}</p>}
             </div>
             {!sharerIds.length ? (
               <p className="mt-3 text-sm font-semibold text-[#9b422e]">Choose at least one person to share this expense.</p>
@@ -311,11 +311,11 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
                 {sharerIds.map((memberId, index) => (
                   <div key={memberId} className="flex justify-between gap-3 py-1 text-sm">
                     <span className="font-semibold">{group.members.find((member) => member.id === memberId)?.display_name}</span>
-                    <span className="font-black">{formatMoney(preview[index], currency)}</span>
+                    <span className="money-amount font-black">{formatMoney(preview[index], currency)}</span>
                   </div>
                 ))}
                 {remainderCents > 0 && (
-                  <p className="border-t border-[#e1e3dc] pt-2 text-xs font-semibold text-[#3d665d]">
+                  <p className="accent-ink border-t border-[#e1e3dc] pt-2 text-xs font-semibold">
                     {remainderCents} leftover {remainderCents === 1 ? "minor unit" : "minor units"} distributed in the listed order.
                   </p>
                 )}
@@ -325,8 +325,8 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
         </section>
 
         <div className="mt-6 flex justify-end gap-3">
-          <button type="button" onClick={onCancel} className="rounded-full border border-[#dfe1da] px-5 py-3 text-sm font-bold">Cancel</button>
-          <button disabled={submitting || !group.members.length} className="rounded-full bg-[#235c52] px-5 py-3 text-sm font-bold text-white disabled:opacity-60">
+          <button type="button" onClick={onCancel} className="surface-panel rounded-full px-5 py-3 text-sm font-bold">Cancel</button>
+          <button disabled={submitting || !group.members.length} className="accent-action rounded-full px-5 py-3 text-sm font-bold disabled:opacity-60">
             {submitting ? "Saving…" : transaction ? "Save changes" : "Save expense"}
           </button>
         </div>

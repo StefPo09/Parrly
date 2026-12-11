@@ -29,6 +29,7 @@ router = APIRouter(prefix="/api")
 class GroupCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     base_currency: str = Field(default="USD", min_length=3, max_length=3)
+    accent_color: Literal["terracotta", "forest", "cobalt", "slate"] = "forest"
 
 
 class MemberCreate(BaseModel):
@@ -97,13 +98,19 @@ def _raise_repository_error(error: RepositoryError) -> None:
 @router.post("/groups", status_code=status.HTTP_201_CREATED)
 def post_group(request: GroupCreate, session: Session = Depends(get_db)):
     try:
-        group = create_group(session, request.name, request.base_currency)
+        group = create_group(
+            session,
+            request.name,
+            request.base_currency,
+            request.accent_color,
+        )
     except RepositoryError as error:
         _raise_repository_error(error)
     return {
         "id": group.id,
         "name": group.name,
         "base_currency": group.base_currency,
+        "accent_color": group.accent_color,
         "share_token": group.share_token,
         "members": [],
         "transactions": [],
@@ -170,6 +177,7 @@ def get_group(group_id: str, session: Session = Depends(get_db)):
         "id": group.id,
         "name": group.name,
         "base_currency": group.base_currency,
+        "accent_color": group.accent_color,
         "share_token": group.share_token,
         "members": [_member_json(member) for member in members],
         "transactions": [_transaction_json(transaction) for transaction in transactions],
