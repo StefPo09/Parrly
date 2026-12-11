@@ -32,6 +32,8 @@ function groupFixture(): ParrlyGroup {
       claimed: false,
       joined_via: "manual",
     }],
+    checklist_items: [],
+    notes: [],
     transactions: [transaction],
     balances: [],
     suggested_settlements: [],
