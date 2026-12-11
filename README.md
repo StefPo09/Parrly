@@ -77,3 +77,5 @@ Inspired by apps like **Settle Up**, **Parrly** helps trips, roommates, couples,
     ### Initial persistence schema
 
     The initial Alembic revision creates groups, members (including unclaimed link-joined members), transactions, transaction payers, and transaction shares. Transaction amounts and allocations use integer minor units. Each transaction stores its currency and an exchange-rate snapshot relative to the group base currency.
+
+    Repository functions in `backend/app/repositories/groups.py` provide group creation, member add/rename, atomic transaction create/edit/delete, and group balance reads. Every transaction's payer and share allocations must each sum to its amount and reference members in the same group. Balances convert allocations using each transaction's saved exchange-rate snapshot and return integer minor units in the group's base currency.
