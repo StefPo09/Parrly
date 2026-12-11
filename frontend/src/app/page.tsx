@@ -6,6 +6,7 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { ExpenseForm } from "@/components/ExpenseForm";
 import { ActivityFeed } from "@/components/ActivityFeed";
+import { GroupInsights } from "@/components/GroupInsights";
 import { SettlementForm } from "@/components/SettlementForm";
 import {
   OfflineQueuedError,
@@ -445,6 +446,7 @@ export default function Home() {
                 Record a payment
               </button>
             </div>
+            <GroupInsights group={group} />
             <ActivityFeed
               group={group}
               working={working}
