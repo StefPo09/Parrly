@@ -27,19 +27,18 @@ Inspired by apps like **Settle Up**, **Parrly** helps trips, roommates, couples,
 
 ```text
 .
-├── .github/
-│   └── copilot-instructions.md
-├── backend/                  # FastAPI API, domain math, DB models, tests
-│   ├── app/
-│   │   ├── domain/           # Pure split & debt-simplification logic
-│   │   ├── models/           # Database & Pydantic schemas
-│   │   ├── routes/           # REST endpoints
-│   │   └── main.py
-│   └── tests/
-└── frontend/                 # Next.js + TypeScript + Tailwind CSS UI
-    └── src/
+    ├── backend/                  # FastAPI API, domain math, DB models, tests
+    │   ├── app/
+    │   │   ├── domain/           # Pure split & debt-simplification logic
+    │   │   ├── models/           # SQLAlchemy entities & Pydantic schemas
+    │   │   └── main.py
+    │   ├── migrations/           # Alembic schema migrations
+    │   └── tests/
+    └── frontend/                 # Next.js + TypeScript + Tailwind CSS UI
+        └── src/
             ├── app/
             ├── components/
+            ├── core/
             └── lib/
     ```
 
@@ -50,8 +49,11 @@ Inspired by apps like **Settle Up**, **Parrly** helps trips, roommates, couples,
     ```powershell
     cd backend
     py -m pip install -r requirements.txt
+    py -m alembic upgrade head
     py -m uvicorn app.main:app --reload --port 8000
     ```
+
+    The default database is SQLite at `backend/parrly.db`. Set `DATABASE_URL` to use another SQLAlchemy-supported database. Apply new schema revisions with `py -m alembic upgrade head`.
 
     The API health check is available at `http://localhost:8000/health`.
 
@@ -70,3 +72,8 @@ Inspired by apps like **Settle Up**, **Parrly** helps trips, roommates, couples,
     ```powershell
     cd backend
     py -m pytest
+    ```
+
+    ### Initial persistence schema
+
+    The initial Alembic revision creates groups, members (including unclaimed link-joined members), transactions, transaction payers, and transaction shares. Transaction amounts and allocations use integer minor units. Each transaction stores its currency and an exchange-rate snapshot relative to the group base currency.
