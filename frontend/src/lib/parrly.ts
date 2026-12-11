@@ -1,5 +1,6 @@
 import {
   OfflineQueuedError,
+  isQueueableGroupMutation,
   queueOfflineMutation,
 } from "./offlineQueue";
 
@@ -8,6 +9,7 @@ export interface ParrlyMember {
   display_name: string;
   claimed: boolean;
   joined_via: "manual" | "invite" | "link";
+  access_enabled?: boolean;
 }
 
 export type ParrlyChecklistCategory = "documents" | "gear" | "before_leaving" | "other";
@@ -19,6 +21,7 @@ export interface ParrlyChecklistItem {
   assignee_id: string | null;
   assignee_name: string | null;
   completed: boolean;
+  version: number;
   created_at: string;
 }
 
@@ -27,6 +30,7 @@ export interface ParrlyGroupNote {
   title: string;
   body: string;
   pinned: boolean;
+  version: number;
   created_at: string;
 }
 
@@ -82,6 +86,8 @@ export interface ParrlyGroup {
   accent_color: ParrlyAccent;
   archived: boolean;
   share_token: string;
+  access_level?: "owner" | "member" | "guest";
+  access_token?: string | null;
   members: ParrlyMember[];
   checklist_items: ParrlyChecklistItem[];
   notes: ParrlyGroupNote[];
@@ -95,7 +101,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
-  const canQueue = isTransactionMutation(path, method);
+  const canQueue = isQueueableGroupMutation(path, method);
   if (canQueue && typeof navigator !== "undefined" && !navigator.onLine) {
     await queueOfflineMutation(path, method, init?.body?.toString());
     throw new OfflineQueuedError();
@@ -106,6 +112,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: {
         "Content-Type": "application/json",
+        ...groupAuthorizationHeader(path),
         ...init?.headers,
       },
     });
@@ -115,6 +122,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       throw new OfflineQueuedError();
     }
     throw new Error(`Can't reach Parrly's API at ${API_BASE}. Check that the backend is running at this address.`);
+  }
+
+  function groupAuthorizationHeader(path: string): Record<string, string> {
+    if (typeof window === "undefined") return {};
+    const match = /^\/api\/groups\/([^/]+)/.exec(path);
+    if (!match) return {};
+    const credential = window.localStorage.getItem(`parrly.access.${match[1]}`);
+    return credential ? { Authorization: `Bearer ${credential}` } : {};
   }
 
   if (!response.ok) {
@@ -131,16 +146,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-function isTransactionMutation(path: string, method: string): boolean {
-  return method !== "GET"
-    && /^\/api\/groups\/[^/]+\/transactions(?:\/[^/]+)?$/.test(path);
-}
-
 export const parrlyApi = {
   getGroup: (groupId: string) => request<ParrlyGroup>(`/api/groups/${groupId}`),
+  claimGroupAccess: (shareToken: string) =>
+    request<{ group_id: string; share_token: string; access_token: string }>(
+      `/api/share/${shareToken}/claim`,
+      { method: "POST" },
+    ),
   getInvite: (shareToken: string) => request<ParrlyGroup>(`/api/share/${shareToken}`),
   joinInvite: (shareToken: string, displayName: string) =>
-    request<{ group_id: string; group_name: string; member: ParrlyMember }>(
+    request<{ group_id: string; group_name: string; member: ParrlyMember; access_token: string }>(
       `/api/share/${shareToken}/members`,
       {
         method: "POST",
@@ -168,6 +183,10 @@ export const parrlyApi = {
     request<{ id: string; archived: boolean }>(`/api/groups/${groupId}/archive`, {
       method: "POST",
     }),
+  rotateInvite: (groupId: string) =>
+    request<{ id: string; share_token: string }>(`/api/groups/${groupId}/invite/rotate`, {
+      method: "POST",
+    }),
   cloneGroup: (groupId: string, name?: string) =>
     request<ParrlyGroup>(`/api/groups/${groupId}/clone`, {
       method: "POST",
@@ -178,43 +197,55 @@ export const parrlyApi = {
       method: "POST",
       body: JSON.stringify({ display_name: displayName }),
     }),
+  deleteMember: (groupId: string, memberId: string) =>
+    request<void>(`/api/groups/${groupId}/members/${memberId}`, {
+      method: "DELETE",
+    }),
+  revokeMemberAccess: (groupId: string, memberId: string) =>
+    request<{ id: string; access_enabled: boolean }>(
+      `/api/groups/${groupId}/members/${memberId}/revoke-access`,
+      { method: "POST" },
+    ),
   createChecklistItem: (
     groupId: string,
-    item: { title: string; category: ParrlyChecklistCategory; assignee_id: string | null },
+    item: { title: string; category: ParrlyChecklistCategory; assignee_id: string | null; client_id?: string },
   ) =>
     request<ParrlyChecklistItem>(`/api/groups/${groupId}/checklist-items`, {
       method: "POST",
-      body: JSON.stringify(item),
+      body: JSON.stringify({ ...item, client_id: item.client_id ?? crypto.randomUUID() }),
     }),
   updateChecklistItem: (
     groupId: string,
     itemId: string,
-    item: Partial<Pick<ParrlyChecklistItem, "title" | "category" | "assignee_id" | "completed">>,
+    item: Partial<Pick<ParrlyChecklistItem, "title" | "category" | "assignee_id" | "completed">> & { expected_version: number },
   ) =>
     request<ParrlyChecklistItem>(`/api/groups/${groupId}/checklist-items/${itemId}`, {
       method: "PATCH",
       body: JSON.stringify(item),
     }),
-  deleteChecklistItem: (groupId: string, itemId: string) =>
-    request<void>(`/api/groups/${groupId}/checklist-items/${itemId}`, {
+  deleteChecklistItem: (groupId: string, itemId: string, expectedVersion: number) =>
+    request<void>(`/api/groups/${groupId}/checklist-items/${itemId}?expected_version=${expectedVersion}`, {
       method: "DELETE",
     }),
-  createGroupNote: (groupId: string, note: Pick<ParrlyGroupNote, "title" | "body">) =>
+  createGroupNote: (
+    groupId: string,
+    note: Pick<ParrlyGroupNote, "title" | "body"> & { client_id?: string },
+  ) =>
     request<ParrlyGroupNote>(`/api/groups/${groupId}/notes`, {
       method: "POST",
-      body: JSON.stringify({ ...note, pinned: true }),
+      body: JSON.stringify({ ...note, pinned: true, client_id: note.client_id ?? crypto.randomUUID() }),
     }),
   updateGroupNote: (
     groupId: string,
     noteId: string,
-    note: Partial<Pick<ParrlyGroupNote, "title" | "body" | "pinned">>,
+    note: Partial<Pick<ParrlyGroupNote, "title" | "body" | "pinned">> & { expected_version: number },
   ) =>
     request<ParrlyGroupNote>(`/api/groups/${groupId}/notes/${noteId}`, {
       method: "PATCH",
       body: JSON.stringify(note),
     }),
-  deleteGroupNote: (groupId: string, noteId: string) =>
-    request<void>(`/api/groups/${groupId}/notes/${noteId}`, {
+  deleteGroupNote: (groupId: string, noteId: string, expectedVersion: number) =>
+    request<void>(`/api/groups/${groupId}/notes/${noteId}?expected_version=${expectedVersion}`, {
       method: "DELETE",
     }),
   createTransaction: (

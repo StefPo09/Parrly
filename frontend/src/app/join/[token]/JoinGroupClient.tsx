@@ -30,6 +30,7 @@ export default function JoinGroupClient({ token }: { token: string }) {
     setJoining(true);
     try {
       const result = await parrlyApi.joinInvite(token, displayName);
+      window.localStorage.setItem(`parrly.access.${result.group_id}`, result.access_token);
       window.localStorage.setItem("parrly.groupId", result.group_id);
       router.replace("/");
     } catch (cause) {

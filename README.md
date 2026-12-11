@@ -14,12 +14,17 @@ Parrly is a group-expense tracking application for trips, roommates, couples, an
 - A task-first visual system with Geist typography, tabular money figures, and flat neutral panels. See [`frontend/DESIGN.md`](frontend/DESIGN.md) for UI rules.
 - An expense form with single or multiple equal payers, selectable sharers, equal/exact/weighted splits, and a live remainder preview.
 - Multi-currency expenses with transaction-time manual exchange-rate snapshots and currency-aware entry/formatting.
-- An IndexedDB-backed offline queue for transaction creates, edits, and deletes, with automatic replay after reconnect and idempotent client-generated transaction IDs.
+- An IndexedDB-backed offline queue with ordered replay after reconnect.
 - A newest-first activity feed with transaction edit/delete controls and a manual payment-recording form.
 - Shareable invite links with a group preview and account-free guest joining.
-- FastAPI endpoints for group, member, transaction, split, and balance operations.
+- A group Logistics section with categorized checklists, assignees and progress, pinned practical notes, member status, CSV export, and safe member removal that preserves ledger history.
+- Offline queue and reconnect replay for transaction, checklist, and note mutations. Logistics creates are idempotent; stale checklist/note edits are reported as conflicts instead of silently overwriting newer changes.
+- Group-scoped capability credentials for API access, one-time claiming of legacy groups, and invite-link rotation. Invite links are read-only until someone joins; joining grants group-wide editing access to that browser.
+- FastAPI endpoints for protected group, member, transaction, checklist, note, split, and balance operations.
 
-Authentication and live exchange-rate lookup are still being built. Groups choose one restrained accent (terracotta, forest, cobalt, or slate); the rest of the interface uses neutral surfaces and follows the operating system light/dark preference. Non-base-currency expenses require a manually entered rate, saved with the transaction so later rate changes do not alter historical balances. Transaction mutations made offline are stored in browser IndexedDB and replayed in order when connectivity returns; transaction IDs are client-generated UUIDs so retries do not duplicate expenses. The dashboard keeps a local snapshot for offline viewing. Group links are bearer links: anyone with an invite can view the group and join it as an unclaimed member.
+Account authentication and live exchange-rate lookup are still being built. Parrly currently uses group-scoped capability credentials instead of individual accounts: a group-owner credential is returned once at creation, and a guest who joins through an invite receives a group-scoped member credential. Credentials are stored in browser local storage and only their SHA-256 hashes are persisted by the backend. Invite links provide read-only previews and joining; joining grants group-wide editing access to that browser. Existing groups without a credential can be claimed once by someone holding the current invite; claiming rotates and invalidates that link. The limited owner/member distinction reserves invite rotation, group archive/clone, member removal, and guest-access revocation for the owner credential; members can edit shared ledger and logistics data. Parrly does not provide individual read/edit roles or account recovery. Treat access to the browser profile and invite link as access to the group.
+
+Groups choose one restrained accent (terracotta, forest, cobalt, or slate); the rest of the interface uses neutral surfaces and follows the operating system light/dark preference. Non-base-currency expenses require a manually entered rate, saved with the transaction so later rate changes do not alter historical balances. Offline mutations are stored in browser IndexedDB and replayed in order when connectivity returns. Transactions and logistics creates use client-generated UUIDs to avoid duplicates on retry; checklist and note edits use versions to detect stale updates. The dashboard keeps a local snapshot for offline viewing.
 
 ## Project structure
 
@@ -109,11 +114,13 @@ Open the URL printed by `npm run dev` (usually `http://localhost:3000`; Next.js 
 The Alembic migrations create:
 
 - **Groups**, with a base currency, share token, and selected accent color.
-- **Members**, which may be linked to a claimed user or remain unclaimed when added manually, by invite, or through a group link.
+- **Members**, which may be linked to a claimed user or remain unclaimed when added manually, by invite, or through a group link. Link-joined members receive a group-scoped access credential; the database stores only its hash.
 - **Transactions**, with type (`expense`, `transfer`, or `income`), amount in the transaction currency's minor units, currency, date, exchange-rate snapshot relative to the group base currency, a flag identifying manually overridden rates, and an optional unique client-generated UUID for idempotent retries.
 - **Transaction payers** and **transaction shares**, which support multiple payers and participants.
+- **Checklist items** and **group notes**, scoped to a group. Checklist and note mutations support idempotent client IDs and optimistic versions for conflict detection.
+- **Group and member access hashes**, which authorize group-scoped API requests without storing the raw bearer credentials. The creator credential can manage invites and group lifecycle; joined-member credentials allow shared editing.
 
-The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. For non-base expenses, the expense form accepts a manual rate expressed as one transaction-currency unit to group-base units; Parrly does not fetch rates. Members with transaction history cannot be deleted; there is no member-delete endpoint, so old allocations remain attached to their original member. The dashboard persists the current group ID and latest group snapshot in browser local storage. The group’s invite token is used in `/join/<token>` links; invitees can preview the group, join under a display name, and start using it without an account.
+The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. For non-base expenses, the expense form accepts a manual rate expressed as one transaction-currency unit to group-base units; Parrly does not fetch rates. Members with transaction history cannot be deleted; there is no member-delete endpoint, so old allocations remain attached to their original member. The dashboard persists the current group ID and latest group snapshot in browser local storage. The group’s invite token is used in `/join/<token>` links; invitees can preview the group and join under a display name without an account. Invitees can read the group preview before joining; a successful join returns a group-scoped editing credential. Credentials are stored in browser local storage, so anyone with access to that browser profile can use the credential. Group-wide editing remains shared among members; account login and individual read/edit roles are not implemented. The creator can revoke a link-joined member’s credential without deleting their ledger history.
 
 ## Tests and checks
 
@@ -128,8 +135,10 @@ Run the frontend core unit tests from the frontend directory:
 
 ```powershell
 cd frontend
-npx --yes tsx --test src/core/splits.test.ts src/core/settle.test.ts src/lib/parrly.test.ts
+npm exec --yes --package=tsx -- tsx --test src/core/splits.test.ts src/core/settle.test.ts src/lib/parrly.test.ts src/lib/offlineQueue.test.ts src/lib/offlineQueue.sync.test.ts src/lib/parrly.auth.test.ts
 ```
+
+The backend tests include end-to-end API flows for group creation, members, expenses, settlements, checklist/notes, access control, and zeroed balances after recording payment. The frontend sync tests exercise IndexedDB replay, credential forwarding, and retained conflict retries.
 
 Run the frontend production build:
 

@@ -9,8 +9,8 @@ import { ActivityFeed } from "@/components/ActivityFeed";
 import { GroupInsights } from "@/components/GroupInsights";
 import { SettlementForm } from "@/components/SettlementForm";
 import { ChecklistBoard } from "@/components/ChecklistBoard";
+import { GroupMembersPanel } from "@/components/GroupMembersPanel";
 import { GroupNotesBoard } from "@/components/GroupNotesBoard";
-import { downloadTransactionsCsv } from "@/lib/csvExport";
 import {
   OfflineQueuedError,
   getOfflineSyncState,
@@ -35,7 +35,6 @@ export default function Home() {
   const [groupName, setGroupName] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [accentColor, setAccentColor] = useState<ParrlyAccent>("forest");
-  const [memberName, setMemberName] = useState("");
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
@@ -92,12 +91,23 @@ export default function Home() {
       .then(() => {
         const groupId = window.localStorage.getItem("parrly.groupId");
         if (!groupId) return null;
-        return parrlyApi.getGroup(groupId).catch((cause: unknown) => {
-          const cached = window.localStorage.getItem(`parrly.group.${groupId}`);
+        const cached = window.localStorage.getItem(`parrly.group.${groupId}`);
+        const credential = window.localStorage.getItem(`parrly.access.${groupId}`);
+        const establishAccess = async () => {
+          if (!credential && cached && navigator.onLine) {
+            const snapshot = JSON.parse(cached) as ParrlyGroup;
+            const claimed = await parrlyApi.claimGroupAccess(snapshot.share_token);
+            window.localStorage.setItem(`parrly.access.${groupId}`, claimed.access_token);
+            snapshot.share_token = claimed.share_token;
+            window.localStorage.setItem(`parrly.group.${groupId}`, JSON.stringify(snapshot));
+          }
+          return parrlyApi.getGroup(groupId);
+        };
+        return establishAccess().catch((cause: unknown) => {
           if (!cached) throw cause;
           try {
             const snapshot = JSON.parse(cached) as ParrlyGroup;
-            setError("Offline: showing the last saved group snapshot. Changes will sync when reconnected.");
+            setError("Offline or access needs renewal: showing the last saved snapshot. Reconnect and open a current invite to restore access.");
             return snapshot;
           } catch {
             throw new Error("The saved offline group snapshot is unreadable. Reconnect to load the latest data.");
@@ -136,28 +146,15 @@ export default function Home() {
     setError("");
     try {
       const created = await parrlyApi.createGroup(groupName, currency, accentColor);
+      if (created.access_token) {
+        window.localStorage.setItem(`parrly.access.${created.id}`, created.access_token);
+      }
       window.localStorage.setItem("parrly.groupId", created.id);
       await refreshGroup(created.id);
       setGroupTab("expenses");
       setGroupName("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create the group.");
-    } finally {
-      setWorking(false);
-    }
-  }
-
-  async function onAddMember(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!group) return;
-    setWorking(true);
-    setError("");
-    try {
-      await parrlyApi.addMember(group.id, memberName);
-      setMemberName("");
-      await refreshGroup(group.id);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to add this member.");
     } finally {
       setWorking(false);
     }
@@ -253,11 +250,28 @@ export default function Home() {
     setError("");
     try {
       const clone = await parrlyApi.cloneGroup(group.id);
+      if (clone.access_token) {
+        window.localStorage.setItem(`parrly.access.${clone.id}`, clone.access_token);
+      }
       window.localStorage.setItem("parrly.groupId", clone.id);
       await refreshGroup(clone.id);
       setGroupTab("expenses");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create a new trip.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function onRotateInvite() {
+    if (!group || !window.confirm("Revoke the current invite link? Anyone using it will need the new link.")) return;
+    setWorking(true);
+    setError("");
+    try {
+      await parrlyApi.rotateInvite(group.id);
+      await refreshGroup(group.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to rotate this invite link.");
     } finally {
       setWorking(false);
     }
@@ -378,8 +392,10 @@ export default function Home() {
               </div>
             </div>
             {!group.archived && <div className="mt-5 flex flex-wrap justify-end gap-2">
-              <button disabled={working} onClick={() => void onCloneGroup()} className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-60">New trip from members</button>
-              <button disabled={working} onClick={() => void onArchiveGroup()} className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold text-[#8e4939] disabled:opacity-60">Archive group</button>
+              {group.access_level === "owner" && <>
+                <button disabled={working} onClick={() => void onCloneGroup()} className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-60">New trip from members</button>
+                <button disabled={working} onClick={() => void onArchiveGroup()} className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold text-[#8e4939] disabled:opacity-60">Archive group</button>
+              </>}
               <button
                 disabled={!group.members.length || working}
                 onClick={() => {
@@ -502,59 +518,26 @@ export default function Home() {
             {groupTab === "logistics" && (
               <div className="mt-6 space-y-5">
                 <ChecklistBoard
+                  key={`${group.id}:${group.checklist_items.map((item) => `${item.id}-${item.version}`).join(",")}`}
                   group={group}
                   readOnly={group.archived}
                   onChanged={() => refreshGroup(group.id)}
                   onError={setError}
                 />
                 <GroupNotesBoard
+                  key={`${group.id}:${group.notes.map((note) => `${note.id}-${note.version}`).join(",")}`}
                   group={group}
                   readOnly={group.archived}
                   onChanged={() => refreshGroup(group.id)}
                   onError={setError}
                 />
-                <section className="surface-panel rounded-[24px] p-5 sm:p-7">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <p className="accent-ink text-xs font-bold uppercase tracking-[0.14em]">People & access</p>
-                      <h2 className="mt-1 text-2xl font-black">Group members</h2>
-                      <p className="mt-1 max-w-2xl text-sm leading-6 text-[#777a70]">
-                        Members who joined by link share access to this group. Parrly does not currently enforce per-member read or edit roles.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!group.transactions.length}
-                      onClick={() => downloadTransactionsCsv(group)}
-                      className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-50"
-                    >
-                      Export CSV
-                    </button>
-                  </div>
-                  {group.members.length === 0 ? (
-                    <p className="surface-muted mt-5 rounded-xl p-4 text-sm text-[#777a70]">No members yet. Add people or share the group invite link.</p>
-                  ) : (
-                    <ul className="mt-4 divide-y divide-[#eff0eb]">
-                      {group.members.map((member) => (
-                        <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                          <span className="text-sm font-bold">{member.display_name}</span>
-                          <span className="surface-muted rounded-full px-3 py-1 text-xs font-semibold text-[#686b61]">
-                            {member.claimed ? "Claimed account" : member.joined_via === "link" ? "Joined by link" : member.joined_via === "invite" ? "Invited" : "Added manually"}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {!group.archived && (
-                    <form onSubmit={onAddMember} className="mt-4 flex flex-wrap items-end gap-3 border-t border-[#eff0eb] pt-4">
-                      <div className="min-w-[220px] flex-1">
-                        <label htmlFor="member-name" className="text-sm font-bold">Add a member</label>
-                        <input id="member-name" required maxLength={80} value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Their name" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]" />
-                      </div>
-                      <button disabled={working} className="accent-action rounded-full px-5 py-3.5 text-sm font-bold disabled:opacity-60">{working ? "Saving…" : "Add member"}</button>
-                    </form>
-                  )}
-                </section>
+                <GroupMembersPanel
+                  group={group}
+                  readOnly={group.archived}
+                  working={working}
+                  onChanged={() => refreshGroup(group.id)}
+                  onError={setError}
+                />
               </div>
             )}
 
@@ -599,7 +582,7 @@ export default function Home() {
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17201dcc] p-4">
           <section aria-labelledby="share-group-title" className="surface-panel my-auto w-full max-w-[420px] rounded-[26px] p-6 text-center">
             <h2 id="share-group-title" className="text-2xl font-black">Invite to {group.name}</h2>
-            <p className="mt-2 text-sm text-[#777a70]">Scan the code to open the group invite.</p>
+            <p className="mt-2 text-sm text-[#777a70]">The link allows read-only preview and joining. Rotating it revokes the current invite.</p>
             <div className="mx-auto mt-5 w-fit rounded-xl border border-[#eff0eb] bg-white p-3">
               <QRCodeSVG value={`${typeof window !== "undefined" ? window.location.origin : ""}/join/${group.share_token}`} size={192} />
             </div>
@@ -608,6 +591,7 @@ export default function Home() {
               <button type="button" onClick={() => setShareOpen(false)} className="surface-panel rounded-full px-5 py-3 text-sm font-bold">Close</button>
               <button type="button" onClick={() => void onCopyInviteLink()} className="accent-action rounded-full px-5 py-3 text-sm font-bold">{linkCopied ? "Copied" : "Copy invite link"}</button>
             </div>
+            {!group.archived && group.access_level === "owner" && <button type="button" disabled={working} onClick={() => void onRotateInvite()} className="mt-4 text-xs font-bold text-[#9b422e] disabled:opacity-50">Revoke and rotate invite link</button>}
           </section>
         </div>
       )}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { OfflineQueuedError } from "@/lib/offlineQueue";
 import { parrlyApi, type ParrlyGroup, type ParrlyGroupNote } from "@/lib/parrly";
 
 export function GroupNotesBoard({
@@ -18,6 +19,7 @@ export function GroupNotesBoard({
   const [body, setBody] = useState("");
   const [editing, setEditing] = useState<ParrlyGroupNote | null>(null);
   const [working, setWorking] = useState(false);
+  const [notes, setNotes] = useState(group.notes);
 
   function resetForm() {
     setTitle("");
@@ -28,15 +30,44 @@ export function GroupNotesBoard({
   async function saveNote(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setWorking(true);
+    const savedTitle = title.trim();
+    const savedBody = body.trim();
+    const clientId = editing ? undefined : crypto.randomUUID();
     try {
       if (editing) {
-        await parrlyApi.updateGroupNote(group.id, editing.id, { title: title.trim(), body: body.trim() });
+        await parrlyApi.updateGroupNote(group.id, editing.id, {
+          title: savedTitle,
+          body: savedBody,
+          expected_version: editing.version,
+        });
       } else {
-        await parrlyApi.createGroupNote(group.id, { title: title.trim(), body: body.trim() });
+        await parrlyApi.createGroupNote(group.id, {
+          title: savedTitle,
+          body: savedBody,
+          client_id: clientId,
+        });
       }
       resetForm();
       await onChanged();
     } catch (cause) {
+      if (cause instanceof OfflineQueuedError) {
+        if (editing) {
+          setNotes((current) => current.map((note) => note.id === editing.id
+            ? { ...note, title: savedTitle, body: savedBody }
+            : note));
+        } else {
+          setNotes((current) => [...current, {
+            id: clientId ?? crypto.randomUUID(),
+            title: savedTitle,
+            body: savedBody,
+            pinned: true,
+            version: 1,
+            created_at: new Date().toISOString(),
+          }]);
+        }
+        resetForm();
+        return;
+      }
       onError(cause instanceof Error ? cause.message : "Unable to save this note.");
     } finally {
       setWorking(false);
@@ -44,11 +75,20 @@ export function GroupNotesBoard({
   }
 
   async function updateNote(note: ParrlyGroupNote, pinned: boolean) {
+    const previousNotes = notes;
+    setNotes((current) => current.map((candidate) => candidate.id === note.id
+      ? { ...candidate, pinned }
+      : candidate));
     setWorking(true);
     try {
-      await parrlyApi.updateGroupNote(group.id, note.id, { pinned });
+      await parrlyApi.updateGroupNote(group.id, note.id, {
+        pinned,
+        expected_version: note.version,
+      });
       await onChanged();
     } catch (cause) {
+      if (cause instanceof OfflineQueuedError) return;
+      setNotes(previousNotes);
       onError(cause instanceof Error ? cause.message : "Unable to update this note.");
     } finally {
       setWorking(false);
@@ -57,12 +97,16 @@ export function GroupNotesBoard({
 
   async function deleteNote(note: ParrlyGroupNote) {
     if (!window.confirm(`Delete “${note.title}”?`)) return;
+    const previousNotes = notes;
+    setNotes((current) => current.filter((candidate) => candidate.id !== note.id));
     setWorking(true);
     try {
-      await parrlyApi.deleteGroupNote(group.id, note.id);
+      await parrlyApi.deleteGroupNote(group.id, note.id, note.version);
       if (editing?.id === note.id) resetForm();
       await onChanged();
     } catch (cause) {
+      if (cause instanceof OfflineQueuedError) return;
+      setNotes(previousNotes);
       onError(cause instanceof Error ? cause.message : "Unable to delete this note.");
     } finally {
       setWorking(false);
@@ -76,13 +120,13 @@ export function GroupNotesBoard({
         <h2 className="mt-1 text-2xl font-black">Key info & notes</h2>
         <p className="mt-1 text-sm text-[#777a70]">Keep addresses, check-in details, timings, and house notes easy to find.</p>
       </div>
-      {group.notes.length === 0 ? (
+      {notes.length === 0 ? (
         <p className="surface-muted mt-5 rounded-2xl p-4 text-sm text-[#777a70]">
           No notes yet. Add practical details the group will need on the go.
         </p>
       ) : (
         <div className="mt-5 grid gap-3 md:grid-cols-2">
-          {group.notes.map((note) => (
+          {notes.map((note) => (
             <article key={note.id} className="surface-muted rounded-2xl p-4">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">

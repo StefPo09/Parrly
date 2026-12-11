@@ -4,10 +4,12 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
+from hashlib import sha256
+from secrets import token_urlsafe
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
 from ..models import ChecklistItem, Group, GroupNote, Member, Transaction, TransactionPayer, TransactionShare
@@ -192,13 +194,53 @@ def create_group(
     name = _required_text(name, "Group name", 120)
     base_currency = _currency(base_currency, "Base currency")
     accent_color = _accent_color(accent_color)
+    access_token = token_urlsafe(32)
     with _atomic(session):
         group = Group(
             name=name,
             base_currency=base_currency,
             accent_color=accent_color,
+            access_token_hash=sha256(access_token.encode("utf-8")).hexdigest(),
         )
         session.add(group)
+        session.flush()
+    group._initial_access_token = access_token
+    return group
+
+
+def claim_group_access(
+    session: Session,
+    share_token: str,
+) -> tuple[Group, str]:
+    access_token = token_urlsafe(32)
+    next_share_token = token_urlsafe(32)
+    access_hash = sha256(access_token.encode("utf-8")).hexdigest()
+    with _atomic(session):
+        claimed = session.execute(
+            update(Group)
+            .where(
+                Group.share_token == share_token,
+                Group.access_token_hash.is_(None),
+            )
+            .values(
+                access_token_hash=access_hash,
+                share_token=next_share_token,
+            )
+        )
+        if claimed.rowcount != 1:
+            raise RepositoryError("Invite link not found or access has already been claimed")
+        group = session.scalar(select(Group).where(Group.share_token == next_share_token))
+        if group is None:
+            raise RepositoryError("Group was not available after claiming access")
+        session.flush()
+    return group, access_token
+
+
+def rotate_group_share_token(session: Session, group_id: str) -> Group:
+    with _atomic(session):
+        group = _require_group(session, group_id)
+        _require_active_group(group)
+        group.share_token = token_urlsafe(32)
         session.flush()
     return group
 
@@ -256,10 +298,12 @@ def clone_group(
             .order_by(Member.created_at, Member.id)
         ).all()
         clone_name = _required_text(name or f"{source.name} (new trip)", "Group name", 120)
+        access_token = token_urlsafe(32)
         clone = Group(
             name=clone_name,
             base_currency=source.base_currency,
             accent_color=source.accent_color,
+            access_token_hash=sha256(access_token.encode("utf-8")).hexdigest(),
         )
         session.add(clone)
         session.flush()
@@ -272,6 +316,7 @@ def clone_group(
             for member in source_members
         )
         session.flush()
+    clone._initial_access_token = access_token
     return clone
 
 
@@ -281,13 +326,30 @@ def create_checklist_item(
     title: str,
     category: str = "other",
     assignee_id: str | None = None,
+    client_id: str | None = None,
 ) -> ChecklistItem:
     title = _required_text(title, "Checklist item", 120)
+    client_id = _validate_client_id(client_id)
     if category not in {"documents", "gear", "before_leaving", "other"}:
         raise RepositoryError("Checklist category must be documents, gear, before_leaving, or other")
     with _atomic(session):
         group = _require_group(session, group_id)
         _require_active_group(group)
+        if client_id:
+            existing = session.scalar(
+                select(ChecklistItem).where(
+                    ChecklistItem.group_id == group_id,
+                    ChecklistItem.client_id == client_id,
+                )
+            )
+            if existing is not None:
+                if (
+                    existing.title != title
+                    or existing.category != category
+                    or existing.assignee_id != assignee_id
+                ):
+                    raise RepositoryError("Checklist client ID was already used for different content")
+                return existing
         if assignee_id is not None:
             _require_members(session, group_id, {assignee_id})
         item = ChecklistItem(
@@ -295,6 +357,7 @@ def create_checklist_item(
             title=title,
             category=category,
             assignee_id=assignee_id,
+            client_id=client_id,
         )
         session.add(item)
         session.flush()
@@ -311,6 +374,7 @@ def update_checklist_item(
     assignee_id: str | None = None,
     completed: bool | None = None,
     update_assignee: bool = False,
+    expected_version: int,
 ) -> ChecklistItem:
     if title is None and category is None and completed is None and not update_assignee:
         raise RepositoryError("At least one checklist item field must be provided")
@@ -330,6 +394,17 @@ def update_checklist_item(
         )
         if item is None:
             raise RepositoryError(f"Checklist item not found: {item_id}")
+        if item.version != expected_version:
+            retried_successfully = (
+                item.version == expected_version + 1
+                and (normalized_title is None or item.title == normalized_title)
+                and (category is None or item.category == category)
+                and (not update_assignee or item.assignee_id == assignee_id)
+                and (completed is None or item.completed == completed)
+            )
+            if retried_successfully:
+                return item
+            raise RepositoryError("Checklist item changed since it was loaded; refresh before retrying")
         if update_assignee and assignee_id is not None:
             _require_members(session, group_id, {assignee_id})
         if normalized_title is not None:
@@ -340,11 +415,17 @@ def update_checklist_item(
             item.assignee_id = assignee_id
         if completed is not None:
             item.completed = completed
+        item.version += 1
         session.flush()
     return item
 
 
-def delete_checklist_item(session: Session, group_id: str, item_id: str) -> None:
+def delete_checklist_item(
+    session: Session,
+    group_id: str,
+    item_id: str,
+    expected_version: int,
+) -> None:
     with _atomic(session):
         group = _require_group(session, group_id)
         _require_active_group(group)
@@ -356,6 +437,8 @@ def delete_checklist_item(session: Session, group_id: str, item_id: str) -> None
         )
         if item is None:
             raise RepositoryError(f"Checklist item not found: {item_id}")
+        if item.version != expected_version:
+            raise RepositoryError("Checklist item changed since it was loaded; refresh before retrying")
         session.delete(item)
         session.flush()
 
@@ -366,15 +449,38 @@ def create_group_note(
     title: str,
     body: str,
     pinned: bool = True,
+    client_id: str | None = None,
 ) -> GroupNote:
     title = _required_text(title, "Note title", 120)
     body = _required_text(body, "Note", 2000)
+    client_id = _validate_client_id(client_id)
     if not isinstance(pinned, bool):
         raise RepositoryError("Note pinned state must be boolean")
     with _atomic(session):
         group = _require_group(session, group_id)
         _require_active_group(group)
-        note = GroupNote(group_id=group_id, title=title, body=body, pinned=pinned)
+        if client_id:
+            existing = session.scalar(
+                select(GroupNote).where(
+                    GroupNote.group_id == group_id,
+                    GroupNote.client_id == client_id,
+                )
+            )
+            if existing is not None:
+                if (
+                    existing.title != title
+                    or existing.body != body
+                    or existing.pinned != pinned
+                ):
+                    raise RepositoryError("Note client ID was already used for different content")
+                return existing
+        note = GroupNote(
+            group_id=group_id,
+            title=title,
+            body=body,
+            pinned=pinned,
+            client_id=client_id,
+        )
         session.add(note)
         session.flush()
     return note
@@ -388,6 +494,7 @@ def update_group_note(
     title: str | None = None,
     body: str | None = None,
     pinned: bool | None = None,
+    expected_version: int,
 ) -> GroupNote:
     if title is None and body is None and pinned is None:
         raise RepositoryError("At least one note field must be provided")
@@ -406,17 +513,33 @@ def update_group_note(
         )
         if note is None:
             raise RepositoryError(f"Group note not found: {note_id}")
+        if note.version != expected_version:
+            retried_successfully = (
+                note.version == expected_version + 1
+                and (normalized_title is None or note.title == normalized_title)
+                and (normalized_body is None or note.body == normalized_body)
+                and (pinned is None or note.pinned == pinned)
+            )
+            if retried_successfully:
+                return note
+            raise RepositoryError("Group note changed since it was loaded; refresh before retrying")
         if normalized_title is not None:
             note.title = normalized_title
         if normalized_body is not None:
             note.body = normalized_body
         if pinned is not None:
             note.pinned = pinned
+        note.version += 1
         session.flush()
     return note
 
 
-def delete_group_note(session: Session, group_id: str, note_id: str) -> None:
+def delete_group_note(
+    session: Session,
+    group_id: str,
+    note_id: str,
+    expected_version: int,
+) -> None:
     with _atomic(session):
         group = _require_group(session, group_id)
         _require_active_group(group)
@@ -428,6 +551,8 @@ def delete_group_note(session: Session, group_id: str, note_id: str) -> None:
         )
         if note is None:
             raise RepositoryError(f"Group note not found: {note_id}")
+        if note.version != expected_version:
+            raise RepositoryError("Group note changed since it was loaded; refresh before retrying")
         session.delete(note)
         session.flush()
 
@@ -439,6 +564,7 @@ def add_member(
     *,
     joined_via: Literal["manual", "invite", "link"] = "manual",
     claimed_user_id: str | None = None,
+    access_token_hash: str | None = None,
 ) -> Member:
     display_name = _required_text(display_name, "Member name", 80)
     if joined_via not in {"manual", "invite", "link"}:
@@ -454,6 +580,7 @@ def add_member(
             joined_via=joined_via,
             claimed_user_id=claimed_user_id,
             claimed_at=utc_now() if claimed_user_id else None,
+            access_token_hash=access_token_hash,
         )
         session.add(member)
         session.flush()
@@ -475,6 +602,45 @@ def rename_member(
             raise RepositoryError(f"Member not found in group: {member_id}")
         _require_active_group(member.group)
         member.display_name = display_name
+        session.flush()
+    return member
+
+
+def delete_member(session: Session, group_id: str, member_id: str) -> None:
+    with _atomic(session):
+        member = session.scalar(
+            select(Member).where(Member.group_id == group_id, Member.id == member_id)
+        )
+        if member is None:
+            raise RepositoryError(f"Member not found in group: {member_id}")
+        _require_active_group(member.group)
+        has_payments = session.scalar(
+            select(TransactionPayer.transaction_id)
+            .where(TransactionPayer.member_id == member_id)
+            .limit(1)
+        )
+        has_shares = session.scalar(
+            select(TransactionShare.transaction_id)
+            .where(TransactionShare.member_id == member_id)
+            .limit(1)
+        )
+        if has_payments or has_shares:
+            raise RepositoryError("Cannot remove a member with transaction history")
+        session.delete(member)
+        session.flush()
+
+
+def revoke_member_access(session: Session, group_id: str, member_id: str) -> Member:
+    with _atomic(session):
+        member = session.scalar(
+            select(Member).where(Member.group_id == group_id, Member.id == member_id)
+        )
+        if member is None:
+            raise RepositoryError(f"Member not found in group: {member_id}")
+        _require_active_group(member.group)
+        if member.access_token_hash is None:
+            raise RepositoryError("Member has no active guest access to revoke")
+        member.access_token_hash = None
         session.flush()
     return member
 

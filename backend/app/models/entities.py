@@ -55,6 +55,7 @@ class Group(Base):
     share_token: Mapped[str] = mapped_column(
         String(64), nullable=False, unique=True, default=lambda: token_urlsafe(32)
     )
+    access_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
@@ -93,6 +94,7 @@ class Member(Base):
     claimed_user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     joined_via: Mapped[str] = mapped_column(String(10), nullable=False, default="manual")
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    access_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
@@ -258,6 +260,7 @@ class ChecklistItem(Base):
             name="ck_checklist_items_category",
         ),
         Index("ix_checklist_items_group_order", "group_id", "created_at"),
+        UniqueConstraint("group_id", "client_id", name="uq_checklist_items_group_client_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -270,6 +273,8 @@ class ChecklistItem(Base):
         ForeignKey("members.id", ondelete="SET NULL"), nullable=True
     )
     completed: Mapped[bool] = mapped_column(nullable=False, default=False, server_default=false())
+    client_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
@@ -279,6 +284,7 @@ class GroupNote(Base):
     __tablename__ = "group_notes"
     __table_args__ = (
         Index("ix_group_notes_group_pinned", "group_id", "pinned"),
+        UniqueConstraint("group_id", "client_id", name="uq_group_notes_group_client_id"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
@@ -288,6 +294,8 @@ class GroupNote(Base):
     title: Mapped[str] = mapped_column(String(120), nullable=False)
     body: Mapped[str] = mapped_column(String(2000), nullable=False)
     pinned: Mapped[bool] = mapped_column(nullable=False, default=False, server_default=false())
+    client_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
