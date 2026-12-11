@@ -1,7 +1,7 @@
 import {
   OfflineQueuedError,
   queueOfflineMutation,
-} from "@/lib/offlineQueue";
+} from "./offlineQueue";
 
 export interface ParrlyMember {
   id: string;

@@ -89,10 +89,14 @@ class Member(Base):
 
     group: Mapped[Group] = relationship(back_populates="members")
     payments: Mapped[list["TransactionPayer"]] = relationship(
-        back_populates="member", overlaps="payers,transaction"
+        back_populates="member",
+        passive_deletes="all",
+        overlaps="payers,transaction",
     )
     shares: Mapped[list["TransactionShare"]] = relationship(
-        back_populates="member", overlaps="shares,transaction"
+        back_populates="member",
+        passive_deletes="all",
+        overlaps="shares,transaction",
     )
 
 

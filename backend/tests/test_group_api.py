@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -202,6 +203,7 @@ def test_expense_can_be_edited_and_deleted_through_api(client: TestClient):
             "currency": "USD",
             "payer_allocations": {members[0]["id"]: 500},
             "share_allocations": {members[0]["id"]: 250, members[1]["id"]: 250},
+            "occurred_at": "2020-01-02T03:04:05+00:00",
         },
     ).json()
 
@@ -218,6 +220,11 @@ def test_expense_can_be_edited_and_deleted_through_api(client: TestClient):
     )
     assert updated.status_code == 200
     assert updated.json()["description"] == "Corrected"
+    updated_date = datetime.fromisoformat(updated.json()["occurred_at"]).replace(
+        tzinfo=timezone.utc
+    )
+    original_date = datetime.fromisoformat(transaction["occurred_at"])
+    assert updated_date == original_date
     assert updated.json()["payer_allocations"] == [
         {"member_id": members[1]["id"], "amount_minor": 600}
     ]
@@ -269,8 +276,9 @@ def test_local_frontend_on_fallback_port_is_allowed_by_cors(client: TestClient):
         headers={
             "Origin": "http://localhost:3001",
             "Access-Control-Request-Method": "POST",
-            "Access-Control-Request-Headers": "content-type",
+            "Access-Control-Request-Headers": "content-type,x-client-mutation-id",
         },
     )
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:3001"
+    assert "x-client-mutation-id" in response.headers["access-control-allow-headers"]

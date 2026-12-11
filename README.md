@@ -7,7 +7,7 @@ Parrly is a group-expense tracking application for trips, roommates, couples, an
 - Deterministic expense split helpers for equal, exact, weighted/share, and percentage allocations. Amounts are represented in integer minor units.
 - Zod split-input schemas reject negative amounts, empty sharer lists, invalid weights, and percentages that do not total 100 before allocation.
 - Net balance calculation and greedy debt simplification in the frontend core.
-- SQLAlchemy persistence models and an initial Alembic migration for groups, members, transactions, payers, and shares.
+- SQLAlchemy persistence models and Alembic migrations for groups, members, transactions, payers, and shares.
 - Repository functions for group creation, adding/renaming members, transaction create/edit/delete, and group balance reads.
 - A group dashboard with total spend, member net balances, suggested settlements, and a working “Mark as paid” action.
 - An expense form with single or multiple equal payers, selectable sharers, equal/exact/weighted splits, and a live remainder preview.
@@ -104,14 +104,14 @@ Open the URL printed by `npm run dev` (usually `http://localhost:3000`; Next.js 
 
 ## Data model
 
-The initial migration creates:
+The Alembic migrations create:
 
 - **Groups**, with a base currency and share token.
 - **Members**, which may be linked to a claimed user or remain unclaimed when added manually, by invite, or through a group link.
 - **Transactions**, with type (`expense`, `transfer`, or `income`), amount in the transaction currency's minor units, currency, date, exchange-rate snapshot relative to the group base currency, a flag identifying manually overridden rates, and an optional unique client-generated UUID for idempotent retries.
 - **Transaction payers** and **transaction shares**, which support multiple payers and participants.
 
-The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. For non-base expenses, the expense form accepts a manual rate expressed as one transaction-currency unit to group-base units; Parrly does not fetch rates. The dashboard persists the current group ID in browser local storage. The group’s invite token is used in `/join/<token>` links; invitees can preview the group, join under a display name, and start using it without an account.
+The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. For non-base expenses, the expense form accepts a manual rate expressed as one transaction-currency unit to group-base units; Parrly does not fetch rates. Members with transaction history cannot be deleted; there is no member-delete endpoint, so old allocations remain attached to their original member. The dashboard persists the current group ID and latest group snapshot in browser local storage. The group’s invite token is used in `/join/<token>` links; invitees can preview the group, join under a display name, and start using it without an account.
 
 ## Tests and checks
 
@@ -126,7 +126,7 @@ Run the frontend core unit tests from the frontend directory:
 
 ```powershell
 cd frontend
-npx --yes tsx --test src/core/splits.test.ts src/core/settle.test.ts
+npx --yes tsx --test src/core/splits.test.ts src/core/settle.test.ts src/lib/parrly.test.ts
 ```
 
 Run the frontend production build:

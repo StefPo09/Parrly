@@ -224,3 +224,28 @@ def test_failed_transaction_flush_rolls_back_transaction_and_allocations(db_engi
         assert session.scalars(select(Transaction)).all() == []
         assert session.scalars(select(TransactionPayer)).all() == []
         assert session.scalars(select(TransactionShare)).all() == []
+
+
+def test_member_with_transaction_history_cannot_be_deleted(db_engine):
+    with Session(db_engine, expire_on_commit=False) as session:
+        group = create_group(session, "History")
+        member = add_member(session, group.id, "Alex")
+        transaction = create_transaction(
+            session,
+            group.id,
+            transaction_type="expense",
+            description="Historical expense",
+            amount_minor=100,
+            currency="USD",
+            payer_allocations={member.id: 100},
+            share_allocations={member.id: 100},
+        )
+        session.commit()
+
+        session.delete(member)
+        with pytest.raises(IntegrityError):
+            session.flush()
+        session.rollback()
+
+        assert session.get(Member, member.id) is not None
+        assert session.get(Transaction, transaction.id) is not None
