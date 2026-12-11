@@ -17,7 +17,7 @@ type QueuedMutation = {
 const DATABASE_NAME = "parrly-offline";
 const STORE_NAME = "mutations";
 const STATE_EVENT = "parrly-offline-state";
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8001";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 let syncing = false;
 let syncError: string | null = null;

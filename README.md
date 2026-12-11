@@ -100,7 +100,7 @@ npm install
 npm run dev
 ```
 
-Open the URL printed by `npm run dev` (usually `http://localhost:3000`; Next.js may use `3001` if `3000` is busy). The backend allows local `localhost` and `127.0.0.1` frontend origins on any port. The frontend uses `http://127.0.0.1:8001` for the API by default, matching the Git Bash backend command above. If you run the PowerShell backend on port `8000`, set this in the frontend terminal before `npm run dev`: in Git Bash, `export NEXT_PUBLIC_API_URL="http://127.0.0.1:8000"`; in PowerShell, `$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"`.
+Open the URL printed by `npm run dev` (usually `http://localhost:3000`; Next.js may use `3001` if `3000` is busy). The frontend proxies `/api` requests through Next.js to `http://127.0.0.1:8001` by default, avoiding browser cross-origin access to the backend. If you run the PowerShell backend on port `8000` or choose another port, set `PARRLY_API_URL` in the frontend terminal before starting Next.js: in Git Bash, `export PARRLY_API_URL="http://127.0.0.1:8000"`; in PowerShell, `$env:PARRLY_API_URL = "http://127.0.0.1:8000"`. Restart `npm run dev` after changing this setting.
 
 ## Data model
 
