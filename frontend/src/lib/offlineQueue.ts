@@ -101,9 +101,9 @@ async function announceState(): Promise<OfflineSyncState> {
   return state;
 }
 
-function isTransactionMutation(path: string, method: string): boolean {
+export function isQueueableGroupMutation(path: string, method: string): boolean {
   return method !== "GET"
-    && /^\/api\/groups\/[^/]+\/transactions(?:\/[^/]+)?$/.test(path);
+    && /^\/api\/groups\/[^/]+\/(?:transactions|checklist-items|notes)(?:\/[^/?]+)?(?:\?.*)?$/.test(path);
 }
 
 export async function queueOfflineMutation(
@@ -111,7 +111,7 @@ export async function queueOfflineMutation(
   method: string,
   body?: string,
 ): Promise<void> {
-  if (!isTransactionMutation(path, method)) {
+  if (!isQueueableGroupMutation(path, method)) {
     throw new Error("This action cannot be queued for offline sync.");
   }
   const mutation: Omit<QueuedMutation, "sequence"> = {
@@ -171,11 +171,16 @@ export function syncOfflineMutations(): Promise<OfflineSyncState> {
       for (const mutation of mutations) {
         let response: Response;
         try {
+          const groupId = /^\/api\/groups\/([^/]+)/.exec(mutation.path)?.[1];
+          const credential = groupId && typeof window !== "undefined"
+            ? window.localStorage.getItem(`parrly.access.${groupId}`)
+            : null;
           response = await fetch(`${API_BASE}${mutation.path}`, {
             method: mutation.method,
             headers: {
               "Content-Type": "application/json",
               "X-Client-Mutation-Id": mutation.clientMutationId,
+              ...(credential ? { Authorization: `Bearer ${credential}` } : {}),
             },
             body: mutation.body,
           });

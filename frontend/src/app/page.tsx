@@ -533,12 +533,14 @@ export default function Home() {
             {groupTab === "logistics" && (
               <div className="mt-6 space-y-5">
                 <ChecklistBoard
+                  key={`${group.id}:${group.checklist_items.map((item) => `${item.id}-${item.version}`).join(",")}`}
                   group={group}
                   readOnly={group.archived}
                   onChanged={() => refreshGroup(group.id)}
                   onError={setError}
                 />
                 <GroupNotesBoard
+                  key={`${group.id}:${group.notes.map((note) => `${note.id}-${note.version}`).join(",")}`}
                   group={group}
                   readOnly={group.archived}
                   onChanged={() => refreshGroup(group.id)}

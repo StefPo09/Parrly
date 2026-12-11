@@ -344,12 +344,24 @@ def test_group_checklist_create_assign_complete_and_delete(client: TestClient):
             "title": "Confirm train tickets",
             "category": "documents",
             "assignee_id": members[0]["id"],
+            "client_id": "d17b4d2d-c798-4a56-8895-7fac777e3ee1",
         },
     )
     assert created.status_code == 201
     item = created.json()
     assert item["assignee_name"] == "Alex"
     assert item["completed"] is False
+    assert item["version"] == 1
+    retried = client.post(
+        f"/api/groups/{group['id']}/checklist-items",
+        json={
+            "title": "Confirm train tickets",
+            "category": "documents",
+            "assignee_id": members[0]["id"],
+            "client_id": "d17b4d2d-c798-4a56-8895-7fac777e3ee1",
+        },
+    )
+    assert retried.json()["id"] == item["id"]
     loaded_item = client.get(f"/api/groups/{group['id']}").json()["checklist_items"][0]
     assert {key: value for key, value in loaded_item.items() if key != "created_at"} == {
         key: value for key, value in item.items() if key != "created_at"
@@ -357,15 +369,27 @@ def test_group_checklist_create_assign_complete_and_delete(client: TestClient):
 
     updated = client.patch(
         f"/api/groups/{group['id']}/checklist-items/{item['id']}",
-        json={"completed": True, "assignee_id": members[1]["id"]},
+        json={"completed": True, "assignee_id": members[1]["id"], "expected_version": 1},
     )
     assert updated.status_code == 200
     assert updated.json()["completed"] is True
     assert updated.json()["assignee_name"] == "Blair"
+    assert updated.json()["version"] == 2
+    replayed_update = client.patch(
+        f"/api/groups/{group['id']}/checklist-items/{item['id']}",
+        json={"completed": True, "assignee_id": members[1]["id"], "expected_version": 1},
+    )
+    assert replayed_update.status_code == 200
+    assert replayed_update.json()["version"] == 2
+    stale_update = client.patch(
+        f"/api/groups/{group['id']}/checklist-items/{item['id']}",
+        json={"completed": False, "expected_version": 1},
+    )
+    assert stale_update.status_code == 409
 
     cleared = client.patch(
         f"/api/groups/{group['id']}/checklist-items/{item['id']}",
-        json={"assignee_id": None},
+        json={"assignee_id": None, "expected_version": 2},
     )
     assert cleared.status_code == 200
     assert cleared.json()["assignee_id"] is None
@@ -382,7 +406,7 @@ def test_group_checklist_create_assign_complete_and_delete(client: TestClient):
     assert rejected.status_code == 422
 
     assert client.delete(
-        f"/api/groups/{group['id']}/checklist-items/{item['id']}",
+        f"/api/groups/{group['id']}/checklist-items/{item['id']}?expected_version=3",
     ).status_code == 204
     assert client.get(f"/api/groups/{group['id']}").json()["checklist_items"] == []
 
@@ -391,25 +415,50 @@ def test_group_notes_create_pin_edit_delete(client: TestClient):
     group = client.post("/api/groups", json={"name": "Trip notes"}).json()
     created = client.post(
         f"/api/groups/{group['id']}/notes",
-        json={"title": "Check-in", "body": "Key is in the lockbox · code 4931"},
+        json={
+            "title": "Check-in",
+            "body": "Key is in the lockbox · code 4931",
+            "client_id": "980b1b8c-5fd5-49df-a450-139ac12fc212",
+        },
     )
     assert created.status_code == 201
     note = created.json()
     assert note["pinned"] is True
+    retry = client.post(
+        f"/api/groups/{group['id']}/notes",
+        json={
+            "title": "Check-in",
+            "body": "Key is in the lockbox · code 4931",
+            "client_id": "980b1b8c-5fd5-49df-a450-139ac12fc212",
+        },
+    )
+    assert retry.json()["id"] == note["id"]
     assert client.get(f"/api/groups/{group['id']}").json()["notes"][0]["id"] == note["id"]
 
     updated = client.patch(
         f"/api/groups/{group['id']}/notes/{note['id']}",
-        json={"body": "Use side entrance · code 4931", "pinned": False},
+        json={"body": "Use side entrance · code 4931", "pinned": False, "expected_version": 1},
     )
     assert updated.status_code == 200
     assert updated.json()["body"] == "Use side entrance · code 4931"
     assert updated.json()["pinned"] is False
+    assert updated.json()["version"] == 2
+    replayed_update = client.patch(
+        f"/api/groups/{group['id']}/notes/{note['id']}",
+        json={"body": "Use side entrance · code 4931", "pinned": False, "expected_version": 1},
+    )
+    assert replayed_update.status_code == 200
+    assert replayed_update.json()["version"] == 2
+    stale = client.patch(
+        f"/api/groups/{group['id']}/notes/{note['id']}",
+        json={"title": "Stale title", "expected_version": 1},
+    )
+    assert stale.status_code == 409
 
     empty_patch = client.patch(f"/api/groups/{group['id']}/notes/{note['id']}", json={})
     assert empty_patch.status_code == 422
     assert client.delete(
-        f"/api/groups/{group['id']}/notes/{note['id']}",
+        f"/api/groups/{group['id']}/notes/{note['id']}?expected_version=2",
     ).status_code == 204
     assert client.get(f"/api/groups/{group['id']}").json()["notes"] == []
 
@@ -496,7 +545,7 @@ def test_client_id_makes_transaction_creation_idempotent(client: TestClient):
 
     assert first.status_code == retry.status_code == 201
     assert retry.json()["id"] == first.json()["id"] == payload["client_id"]
-    assert changed.status_code == 422
+    assert changed.status_code == 409
     assert len(client.get(f"/api/groups/{group['id']}").json()["transactions"]) == 1
 
 

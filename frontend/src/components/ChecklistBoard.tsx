@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { OfflineQueuedError } from "@/lib/offlineQueue";
 import {
   parrlyApi,
   type ParrlyChecklistCategory,
@@ -29,18 +30,36 @@ export function ChecklistBoard({
   const [category, setCategory] = useState<ParrlyChecklistCategory>("documents");
   const [assigneeId, setAssigneeId] = useState("");
   const [workingItem, setWorkingItem] = useState<string | null>(null);
+  const [items, setItems] = useState(group.checklist_items);
 
   async function addItem(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const clientId = crypto.randomUUID();
+    const localItem = {
+      id: clientId,
+      title: title.trim(),
+      category,
+      assignee_id: assigneeId || null,
+      assignee_name: group.members.find((member) => member.id === assigneeId)?.display_name ?? null,
+      completed: false,
+      version: 1,
+      created_at: new Date().toISOString(),
+    };
     try {
       await parrlyApi.createChecklistItem(group.id, {
         title: title.trim(),
         category,
         assignee_id: assigneeId || null,
+        client_id: clientId,
       });
       setTitle("");
       await onChanged();
     } catch (cause) {
+      if (cause instanceof OfflineQueuedError) {
+        setItems((current) => [...current, localItem]);
+        setTitle("");
+        return;
+      }
       onError(cause instanceof Error ? cause.message : "Unable to add this checklist item.");
     }
   }
@@ -49,11 +68,27 @@ export function ChecklistBoard({
     itemId: string,
     patch: { completed?: boolean; assignee_id?: string | null },
   ) {
+    const item = items.find((candidate) => candidate.id === itemId);
+    if (!item) return;
+    const previousItems = items;
+    const updatedItem = {
+      ...item,
+      ...patch,
+      assignee_name: patch.assignee_id === undefined
+        ? item.assignee_name
+        : group.members.find((member) => member.id === patch.assignee_id)?.display_name ?? null,
+    };
+    setItems((current) => current.map((candidate) => candidate.id === itemId ? updatedItem : candidate));
     setWorkingItem(itemId);
     try {
-      await parrlyApi.updateChecklistItem(group.id, itemId, patch);
+      await parrlyApi.updateChecklistItem(group.id, itemId, {
+        ...patch,
+        expected_version: item.version,
+      });
       await onChanged();
     } catch (cause) {
+      if (cause instanceof OfflineQueuedError) return;
+      setItems(previousItems);
       onError(cause instanceof Error ? cause.message : "Unable to update this checklist item.");
     } finally {
       setWorkingItem(null);
@@ -61,18 +96,24 @@ export function ChecklistBoard({
   }
 
   async function deleteItem(itemId: string) {
+    const item = items.find((candidate) => candidate.id === itemId);
+    if (!item) return;
+    const previousItems = items;
+    setItems((current) => current.filter((candidate) => candidate.id !== itemId));
     setWorkingItem(itemId);
     try {
-      await parrlyApi.deleteChecklistItem(group.id, itemId);
+      await parrlyApi.deleteChecklistItem(group.id, itemId, item.version);
       await onChanged();
     } catch (cause) {
+      if (cause instanceof OfflineQueuedError) return;
+      setItems(previousItems);
       onError(cause instanceof Error ? cause.message : "Unable to delete this checklist item.");
     } finally {
       setWorkingItem(null);
     }
   }
 
-  const completeCount = group.checklist_items.filter((item) => item.completed).length;
+  const completeCount = items.filter((item) => item.completed).length;
 
   return (
     <div className="space-y-5">
@@ -83,27 +124,27 @@ export function ChecklistBoard({
             <h2 className="mt-1 text-2xl font-black">Shared checklist</h2>
           </div>
           <p className="surface-muted rounded-full px-3 py-1.5 text-sm font-bold">
-            {completeCount} / {group.checklist_items.length} done
+            {completeCount} / {items.length} done
           </p>
         </div>
-        {group.checklist_items.length === 0 ? (
+        {items.length === 0 ? (
           <p className="surface-muted mt-5 rounded-2xl p-4 text-sm text-[#777a70]">
             Nothing on the list yet. Add the first thing to remember.
           </p>
         ) : (
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             {categories.map((section) => {
-              const items = group.checklist_items.filter((item) => item.category === section.id);
-              if (!items.length) return null;
-              const completed = items.filter((item) => item.completed).length;
+              const sectionItems = items.filter((item) => item.category === section.id);
+              if (!sectionItems.length) return null;
+              const completed = sectionItems.filter((item) => item.completed).length;
               return (
                 <section key={section.id} className="surface-muted rounded-2xl p-4">
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="text-sm font-extrabold">{section.label}</h3>
-                    <span className="text-xs font-semibold text-[#777a70]">{completed}/{items.length}</span>
+                    <span className="text-xs font-semibold text-[#777a70]">{completed}/{sectionItems.length}</span>
                   </div>
                   <ul className="mt-2 divide-y divide-[#e7e8e2]">
-                    {items.map((item) => (
+                    {sectionItems.map((item) => (
                       <li key={item.id} className="flex items-start gap-3 py-3">
                         <input
                           aria-label={`Mark ${item.title} ${item.completed ? "not done" : "done"}`}

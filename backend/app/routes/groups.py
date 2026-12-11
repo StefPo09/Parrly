@@ -5,7 +5,7 @@ from secrets import compare_digest, token_urlsafe
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -88,6 +88,7 @@ class ChecklistItemCreate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     category: Literal["documents", "gear", "before_leaving", "other"] = "other"
     assignee_id: str | None = None
+    client_id: UUID | None = None
 
 
 class ChecklistItemUpdate(BaseModel):
@@ -95,18 +96,21 @@ class ChecklistItemUpdate(BaseModel):
     category: Literal["documents", "gear", "before_leaving", "other"] | None = None
     assignee_id: str | None = None
     completed: bool | None = None
+    expected_version: int = Field(gt=0)
 
 
 class GroupNoteCreate(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     body: str = Field(min_length=1, max_length=2000)
     pinned: bool = True
+    client_id: UUID | None = None
 
 
 class GroupNoteUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=120)
     body: str | None = Field(default=None, min_length=1, max_length=2000)
     pinned: bool | None = None
+    expected_version: int = Field(gt=0)
 
 
 class MemberCreate(BaseModel):
@@ -156,6 +160,7 @@ def _checklist_item_json(item, member_names: dict[str, str]) -> dict:
         "assignee_id": item.assignee_id,
         "assignee_name": member_names.get(item.assignee_id) if item.assignee_id else None,
         "completed": item.completed,
+        "version": item.version,
         "created_at": item.created_at.isoformat(),
     }
 
@@ -166,6 +171,7 @@ def _group_note_json(note: GroupNote) -> dict:
         "title": note.title,
         "body": note.body,
         "pinned": note.pinned,
+        "version": note.version,
         "created_at": note.created_at.isoformat(),
     }
 
@@ -198,7 +204,7 @@ def _raise_repository_error(error: RepositoryError) -> None:
     message = str(error).lower()
     code = (
         404 if "not found" in message
-        else 409 if "cannot change" in message or "archived" in message
+        else 409 if "cannot change" in message or "archived" in message or "changed since" in message or "already used" in message
         else 422
     )
     raise HTTPException(status_code=code, detail=str(error)) from error
@@ -444,6 +450,7 @@ def post_checklist_item(
             request.title,
             request.category,
             request.assignee_id,
+            str(request.client_id) if request.client_id else None,
         )
     except RepositoryError as error:
         _raise_repository_error(error)
@@ -474,6 +481,7 @@ def patch_checklist_item(
             assignee_id=request.assignee_id,
             completed=request.completed,
             update_assignee="assignee_id" in request.model_fields_set,
+            expected_version=request.expected_version,
         )
     except RepositoryError as error:
         _raise_repository_error(error)
@@ -492,10 +500,11 @@ def patch_checklist_item(
 def remove_checklist_item(
     group_id: str,
     item_id: str,
+    expected_version: int = Query(gt=0),
     session: Session = Depends(get_db),
 ):
     try:
-        delete_checklist_item(session, group_id, item_id)
+        delete_checklist_item(session, group_id, item_id, expected_version)
     except RepositoryError as error:
         _raise_repository_error(error)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -518,6 +527,7 @@ def post_group_note(
             request.title,
             request.body,
             request.pinned,
+            str(request.client_id) if request.client_id else None,
         )
     except RepositoryError as error:
         _raise_repository_error(error)
@@ -542,6 +552,7 @@ def patch_group_note(
             title=request.title,
             body=request.body,
             pinned=request.pinned,
+            expected_version=request.expected_version,
         )
     except RepositoryError as error:
         _raise_repository_error(error)
@@ -556,10 +567,11 @@ def patch_group_note(
 def remove_group_note(
     group_id: str,
     note_id: str,
+    expected_version: int = Query(gt=0),
     session: Session = Depends(get_db),
 ):
     try:
-        delete_group_note(session, group_id, note_id)
+        delete_group_note(session, group_id, note_id, expected_version)
     except RepositoryError as error:
         _raise_repository_error(error)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

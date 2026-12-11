@@ -1,5 +1,6 @@
 import {
   OfflineQueuedError,
+  isQueueableGroupMutation,
   queueOfflineMutation,
 } from "./offlineQueue";
 
@@ -19,6 +20,7 @@ export interface ParrlyChecklistItem {
   assignee_id: string | null;
   assignee_name: string | null;
   completed: boolean;
+  version: number;
   created_at: string;
 }
 
@@ -27,6 +29,7 @@ export interface ParrlyGroupNote {
   title: string;
   body: string;
   pinned: boolean;
+  version: number;
   created_at: string;
 }
 
@@ -96,7 +99,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
-  const canQueue = isTransactionMutation(path, method);
+  const canQueue = isQueueableGroupMutation(path, method);
   if (canQueue && typeof navigator !== "undefined" && !navigator.onLine) {
     await queueOfflineMutation(path, method, init?.body?.toString());
     throw new OfflineQueuedError();
@@ -139,11 +142,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
-}
-
-function isTransactionMutation(path: string, method: string): boolean {
-  return method !== "GET"
-    && /^\/api\/groups\/[^/]+\/transactions(?:\/[^/]+)?$/.test(path);
 }
 
 export const parrlyApi = {
@@ -199,41 +197,44 @@ export const parrlyApi = {
     }),
   createChecklistItem: (
     groupId: string,
-    item: { title: string; category: ParrlyChecklistCategory; assignee_id: string | null },
+    item: { title: string; category: ParrlyChecklistCategory; assignee_id: string | null; client_id?: string },
   ) =>
     request<ParrlyChecklistItem>(`/api/groups/${groupId}/checklist-items`, {
       method: "POST",
-      body: JSON.stringify(item),
+      body: JSON.stringify({ ...item, client_id: item.client_id ?? crypto.randomUUID() }),
     }),
   updateChecklistItem: (
     groupId: string,
     itemId: string,
-    item: Partial<Pick<ParrlyChecklistItem, "title" | "category" | "assignee_id" | "completed">>,
+    item: Partial<Pick<ParrlyChecklistItem, "title" | "category" | "assignee_id" | "completed">> & { expected_version: number },
   ) =>
     request<ParrlyChecklistItem>(`/api/groups/${groupId}/checklist-items/${itemId}`, {
       method: "PATCH",
       body: JSON.stringify(item),
     }),
-  deleteChecklistItem: (groupId: string, itemId: string) =>
-    request<void>(`/api/groups/${groupId}/checklist-items/${itemId}`, {
+  deleteChecklistItem: (groupId: string, itemId: string, expectedVersion: number) =>
+    request<void>(`/api/groups/${groupId}/checklist-items/${itemId}?expected_version=${expectedVersion}`, {
       method: "DELETE",
     }),
-  createGroupNote: (groupId: string, note: Pick<ParrlyGroupNote, "title" | "body">) =>
+  createGroupNote: (
+    groupId: string,
+    note: Pick<ParrlyGroupNote, "title" | "body"> & { client_id?: string },
+  ) =>
     request<ParrlyGroupNote>(`/api/groups/${groupId}/notes`, {
       method: "POST",
-      body: JSON.stringify({ ...note, pinned: true }),
+      body: JSON.stringify({ ...note, pinned: true, client_id: note.client_id ?? crypto.randomUUID() }),
     }),
   updateGroupNote: (
     groupId: string,
     noteId: string,
-    note: Partial<Pick<ParrlyGroupNote, "title" | "body" | "pinned">>,
+    note: Partial<Pick<ParrlyGroupNote, "title" | "body" | "pinned">> & { expected_version: number },
   ) =>
     request<ParrlyGroupNote>(`/api/groups/${groupId}/notes/${noteId}`, {
       method: "PATCH",
       body: JSON.stringify(note),
     }),
-  deleteGroupNote: (groupId: string, noteId: string) =>
-    request<void>(`/api/groups/${groupId}/notes/${noteId}`, {
+  deleteGroupNote: (groupId: string, noteId: string, expectedVersion: number) =>
+    request<void>(`/api/groups/${groupId}/notes/${noteId}?expected_version=${expectedVersion}`, {
       method: "DELETE",
     }),
   createTransaction: (
