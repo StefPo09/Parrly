@@ -245,7 +245,7 @@ export default function Home() {
         {(offlineState.pending > 0 || offlineState.error) && (
           <div
             role={offlineState.error ? "alert" : "status"}
-            className={`mb-5 rounded-2xl border px-4 py-3 text-sm font-semibold ${offlineState.error ? "border-[#f1c0b4] bg-[#fff0ec] text-[#9b422e]" : "border-[#cbdacb] bg-[#edf2e9] text-[#235c52]"}`}
+            className={`mb-5 rounded-2xl border px-4 py-3 text-sm font-semibold ${offlineState.error ? "border-[#f1c0b4] bg-[#fff0ec] text-[#9b422e]" : "accent-soft border-[var(--accent)]"}`}
           >
             {offlineState.syncing
               ? `Syncing ${offlineState.pending} saved change${offlineState.pending === 1 ? "" : "s"}…`
@@ -258,18 +258,17 @@ export default function Home() {
         )}
 
         {!group ? (
-          <section className="mx-auto grid max-w-[920px] gap-10 py-12 md:grid-cols-[1.1fr_.9fr] md:items-center md:py-20">
-            <div>
-              <span className="accent-soft inline-flex rounded-full border border-[#dfe4da] px-3 py-1 text-xs font-bold uppercase tracking-[0.14em]">Easy going, even in a group</span>
-              <h1 className="mt-5 text-6xl font-black leading-[0.9] tracking-[-0.06em] sm:text-7xl">Split the bill.<br /><span className="accent-ink">Not the mood.</span></h1>
-              <p className="mt-6 max-w-md text-lg leading-8 text-[#686b61]">Create a group to track shared expenses, see who owes what, and settle up without the awkwardness.</p>
+          <section className="mx-auto max-w-[560px] py-12 md:py-20">
+            <div className="mb-6">
+              <p className="accent-ink text-xs font-bold uppercase tracking-[0.14em]">New group</p>
+              <h1 className="mt-2 text-3xl font-black tracking-[-0.04em]">Set up shared spending.</h1>
+              <p className="mt-2 text-sm leading-6 text-[#686b61]">Choose a name, currency, and accent. You can add members next.</p>
             </div>
-            <form onSubmit={onCreateGroup} className="surface-panel rounded-[26px] p-6 sm:p-8">
-              <h2 className="text-xl font-black">Start a group</h2>
+            <form onSubmit={onCreateGroup} className="surface-panel rounded-2xl p-6 sm:p-8">
               <label htmlFor="group-name" className="mt-5 block text-sm font-bold">Group name</label>
-              <input id="group-name" required maxLength={120} value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="e.g. Cabin weekend" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
+              <input id="group-name" required maxLength={120} value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="e.g. Cabin weekend" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]" />
               <label htmlFor="currency" className="mt-4 block text-sm font-bold">Base currency</label>
-              <input id="currency" required minLength={3} maxLength={3} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} className="mt-2 w-24 rounded-xl border border-[#dfe1da] px-4 py-3 uppercase outline-none focus:border-[#235c52]" />
+              <input id="currency" required minLength={3} maxLength={3} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} className="mt-2 w-24 rounded-xl border border-[#dfe1da] px-4 py-3 uppercase outline-none focus:border-[var(--accent)]" />
               <fieldset className="mt-5">
                 <legend className="text-sm font-bold">Group accent</legend>
                 <div className="mt-2 grid grid-cols-2 gap-2">
@@ -342,7 +341,7 @@ export default function Home() {
                             <span className="accent-soft grid h-9 w-9 place-items-center rounded-full text-xs font-black">{member.display_name.slice(0, 1).toUpperCase()}</span>
                             <span className="text-sm font-bold">{member.display_name}</span>
                           </div>
-                          <span className={`money-amount text-sm font-black ${balance > 0 ? "text-[#235c52]" : balance < 0 ? "text-[#d26348]" : "text-[#777a70]"}`}>
+                          <span className={`money-amount text-sm font-black ${balance > 0 ? "accent-ink" : balance < 0 ? "text-[#d26348]" : "text-[#777a70]"}`}>
                             {balance > 0 ? "gets back " : balance < 0 ? "owes " : "settled "}
                             <span className="money-amount">{formatMoney(Math.abs(balance), group.base_currency)}</span>
                           </span>

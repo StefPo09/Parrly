@@ -64,7 +64,7 @@ export default function JoinGroupClient({ token }: { token: string }) {
 
             <form onSubmit={join} className="mt-6">
               <label htmlFor="join-name" className="text-sm font-bold">What should we call you?</label>
-              <input id="join-name" required minLength={1} maxLength={80} autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Your name" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
+              <input id="join-name" required minLength={1} maxLength={80} autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Your name" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]" />
               <button disabled={joining} className="accent-action mt-4 w-full rounded-full px-5 py-3.5 text-sm font-bold disabled:opacity-60">
                 {joining ? "Joining…" : "Join group"}
               </button>

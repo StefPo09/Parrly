@@ -82,7 +82,6 @@ body {
 
 .accent-choice:has(input:checked) {
   border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .accent-chip {

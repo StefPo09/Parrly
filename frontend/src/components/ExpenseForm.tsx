@@ -192,12 +192,12 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
         {error && <p role="alert" className="mt-4 rounded-xl bg-[#fff0ec] px-4 py-3 text-sm font-semibold text-[#9b422e]">{error}</p>}
 
         <label htmlFor="expense-description" className="mt-5 block text-sm font-bold">What was it for?</label>
-        <input id="expense-description" required maxLength={160} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Dinner, groceries, tickets…" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
+        <input id="expense-description" required maxLength={160} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Dinner, groceries, tickets…" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]" />
 
         {!isTransfer && (
           <>
             <label htmlFor="expense-currency" className="mt-4 block text-sm font-bold">Transaction currency</label>
-            <select id="expense-currency" value={currency} onChange={(event) => setCurrency(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]">
+            <select id="expense-currency" value={currency} onChange={(event) => setCurrency(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]">
               {[...new Set([group.base_currency, ...COMMON_CURRENCIES, ...(transaction ? [transaction.currency] : [])])].map((code) => (
                 <option key={code} value={code}>{code}{code === group.base_currency ? " (group base)" : ""}</option>
               ))}
@@ -205,11 +205,11 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
           </>
         )}
         <label htmlFor="expense-amount" className="mt-4 block text-sm font-bold">Total · {isTransfer ? group.base_currency : currency}</label>
-        <input id="expense-amount" required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={currencyFractionDigits(currency) === 0 ? "0" : "0.00"} className="money-amount mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 text-xl font-black outline-none focus:border-[#235c52]" />
+        <input id="expense-amount" required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={currencyFractionDigits(currency) === 0 ? "0" : "0.00"} className="money-amount mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 text-xl font-black outline-none focus:border-[var(--accent)]" />
         {!isTransfer && currency !== group.base_currency && (
           <label htmlFor="exchange-rate" className="mt-3 block text-sm font-bold">
             Manual rate · 1 {currency} = ? {group.base_currency}
-            <input id="exchange-rate" required inputMode="decimal" value={exchangeRate} onChange={(event) => setExchangeRate(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
+            <input id="exchange-rate" required inputMode="decimal" value={exchangeRate} onChange={(event) => setExchangeRate(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]" />
           </label>
         )}
 
@@ -290,7 +290,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
                     value={splitValues[memberId] ?? (splitMode === "weight" ? "1" : "")}
                     onChange={(event) => setSplitValues({ ...splitValues, [memberId]: event.target.value })}
                     placeholder={splitMode === "exact" ? "0.00" : "1"}
-                    className="money-amount w-32 rounded-lg border border-[#dfe1da] bg-[var(--surface-raised)] px-3 py-2 text-right text-sm outline-none focus:border-[#235c52]"
+                    className="money-amount w-32 rounded-lg border border-[#dfe1da] bg-[var(--surface-raised)] px-3 py-2 text-right text-sm outline-none focus:border-[var(--accent)]"
                   />
                 </label>
               ))}
@@ -315,7 +315,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
                   </div>
                 ))}
                 {remainderCents > 0 && (
-                  <p className="border-t border-[#e1e3dc] pt-2 text-xs font-semibold text-[#3d665d]">
+                  <p className="accent-ink border-t border-[#e1e3dc] pt-2 text-xs font-semibold">
                     {remainderCents} leftover {remainderCents === 1 ? "minor unit" : "minor units"} distributed in the listed order.
                   </p>
                 )}

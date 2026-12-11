@@ -51,7 +51,7 @@ export function ActivityFeed({ group, working, onEdit, onDelete }: ActivityFeedP
             return (
               <article key={transaction.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
                 <div className="flex min-w-[220px] flex-1 items-start gap-3">
-                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-black ${isTransfer ? "accent-soft" : "bg-[#fff0ec] text-[#d26348]"}`}>
+                  <span className="accent-soft grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-black">
                     {isTransfer ? "↗" : "↙"}
                   </span>
                   <div className="min-w-0">
