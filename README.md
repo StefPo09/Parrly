@@ -44,7 +44,11 @@ Authentication and live exchange-rate lookup are still being built. Group links 
 
 ### Backend
 
-Requirements: Python 3.10 or newer and the Python launcher (`py`). Open PowerShell in the repository root and run:
+Requirements: Python 3.10 or newer and the Python launcher (`py`). Choose the instructions for your terminal.
+
+#### PowerShell
+
+Open PowerShell in the repository root and run:
 
 ```powershell
 cd backend
@@ -55,7 +59,22 @@ py -m alembic upgrade head
 py -m uvicorn app.main:app --reload --port 8000
 ```
 
-Keep this terminal open while the server runs. If PowerShell blocks virtual-environment activation, skip activation and run the commands using the venv's Python explicitly:
+#### Git Bash
+
+Open Git Bash in the repository root and run:
+
+```bash
+cd backend
+py -m venv .venv
+source .venv/Scripts/activate
+python -m pip install -r requirements.txt
+python -m alembic upgrade head
+python -m uvicorn app.main:app --reload --port 8000
+```
+
+In Git Bash, activate the environment with `source .venv/Scripts/activate`—the `.\.venv\Scripts\Activate.ps1` command is PowerShell-only.
+
+Keep the terminal open while the server runs. If PowerShell blocks virtual-environment activation, skip activation and run the commands using the venv's Python explicitly:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
