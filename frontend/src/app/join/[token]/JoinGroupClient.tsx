@@ -57,7 +57,7 @@ export default function JoinGroupClient({ token }: { token: string }) {
             </p>
             <div className="mt-5 rounded-2xl bg-[#f3f4ef] p-4">
               <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#85887d]">Group spending so far</p>
-              <p className="mt-1 text-2xl font-black">{formatMoney(group.total_spent_minor, group.base_currency)}</p>
+              <p className="money-amount mt-1 text-2xl font-black">{formatMoney(group.total_spent_minor, group.base_currency)}</p>
             </div>
 
             {error && <p role="alert" className="mt-4 rounded-xl bg-[#fff0ec] px-4 py-3 text-sm font-semibold text-[#9b422e]">{error}</p>}

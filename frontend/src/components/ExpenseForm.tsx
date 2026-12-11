@@ -205,7 +205,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
           </>
         )}
         <label htmlFor="expense-amount" className="mt-4 block text-sm font-bold">Total · {isTransfer ? group.base_currency : currency}</label>
-        <input id="expense-amount" required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={currencyFractionDigits(currency) === 0 ? "0" : "0.00"} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 text-xl font-black outline-none focus:border-[#235c52]" />
+        <input id="expense-amount" required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder={currencyFractionDigits(currency) === 0 ? "0" : "0.00"} className="money-amount mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 text-xl font-black outline-none focus:border-[#235c52]" />
         {!isTransfer && currency !== group.base_currency && (
           <label htmlFor="exchange-rate" className="mt-3 block text-sm font-bold">
             Manual rate · 1 {currency} = ? {group.base_currency}
@@ -238,7 +238,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
                     }} />
                     {member.display_name}
                   </span>
-                  {selected && payerShares && <span className="text-xs font-black">{formatMoney(payerShares[payerIds.indexOf(member.id)] ?? 0, currency)}</span>}
+                  {selected && payerShares && <span className="money-amount text-xs font-black">{formatMoney(payerShares[payerIds.indexOf(member.id)] ?? 0, currency)}</span>}
                 </label>
               );
             })}
@@ -290,7 +290,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
                     value={splitValues[memberId] ?? (splitMode === "weight" ? "1" : "")}
                     onChange={(event) => setSplitValues({ ...splitValues, [memberId]: event.target.value })}
                     placeholder={splitMode === "exact" ? "0.00" : "1"}
-                    className="w-32 rounded-lg border border-[#dfe1da] bg-white px-3 py-2 text-right text-sm outline-none focus:border-[#235c52]"
+                    className="money-amount w-32 rounded-lg border border-[#dfe1da] bg-white px-3 py-2 text-right text-sm outline-none focus:border-[#235c52]"
                   />
                 </label>
               ))}
@@ -300,7 +300,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
           {!isTransfer && <div className="mt-4 rounded-2xl bg-[#f3f4ef] p-4">
             <div className="flex items-center justify-between">
               <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#777a70]">Live split preview</p>
-              {totalMinor !== null && totalMinor > 0 && <p className="text-sm font-black">{formatMoney(totalMinor, currency)}</p>}
+              {totalMinor !== null && totalMinor > 0 && <p className="money-amount text-sm font-black">{formatMoney(totalMinor, currency)}</p>}
             </div>
             {!sharerIds.length ? (
               <p className="mt-3 text-sm font-semibold text-[#9b422e]">Choose at least one person to share this expense.</p>
@@ -311,7 +311,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
                 {sharerIds.map((memberId, index) => (
                   <div key={memberId} className="flex justify-between gap-3 py-1 text-sm">
                     <span className="font-semibold">{group.members.find((member) => member.id === memberId)?.display_name}</span>
-                    <span className="font-black">{formatMoney(preview[index], currency)}</span>
+                    <span className="money-amount font-black">{formatMoney(preview[index], currency)}</span>
                   </div>
                 ))}
                 {remainderCents > 0 && (

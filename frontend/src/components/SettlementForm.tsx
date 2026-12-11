@@ -87,8 +87,8 @@ export function SettlementForm({ group, onCancel, onSaved }: SettlementFormProps
         <input id="payment-description" required maxLength={160} value={description} onChange={(event) => setDescription(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
 
         <label htmlFor="payment-amount" className="mt-4 block text-sm font-bold">Amount · {group.base_currency}</label>
-        <input id="payment-amount" required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 text-xl font-black outline-none focus:border-[#235c52]" />
-        <p className="mt-2 text-xs text-[#85887d]">This payment will update balances by {amount && parseMoneyToMinorUnits(amount, group.base_currency) ? formatMoney(parseMoneyToMinorUnits(amount, group.base_currency) ?? 0, group.base_currency) : "the entered amount"}.</p>
+        <input id="payment-amount" required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" className="money-amount mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 text-xl font-black outline-none focus:border-[#235c52]" />
+        <p className="mt-2 text-xs text-[#85887d]">This payment will update balances by <span className="money-amount">{amount && parseMoneyToMinorUnits(amount, group.base_currency) ? formatMoney(parseMoneyToMinorUnits(amount, group.base_currency) ?? 0, group.base_currency) : "the entered amount"}</span>.</p>
 
         <div className="mt-6 flex justify-end gap-3">
           <button type="button" onClick={onCancel} className="rounded-full border border-[#dfe1da] px-5 py-3 text-sm font-bold">Cancel</button>

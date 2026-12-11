@@ -280,7 +280,7 @@ export default function Home() {
               </div>
               <div className="rounded-2xl border border-[#e1e3dc] bg-white px-5 py-4">
                 <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#85887d]">Total spent</p>
-                <p className="mt-1 text-2xl font-black">{formatMoney(group.total_spent_minor, group.base_currency)}</p>
+                <p className="money-amount mt-1 text-2xl font-black">{formatMoney(group.total_spent_minor, group.base_currency)}</p>
               </div>
             </div>
             <div className="mt-5 flex justify-end">
@@ -317,9 +317,9 @@ export default function Home() {
                             <span className="grid h-9 w-9 place-items-center rounded-full text-xs font-black" style={{ backgroundColor: ["#efb4a2", "#a7c9d6", "#c9c1a5", "#c7b5d8"][index % 4] }}>{member.display_name.slice(0, 1).toUpperCase()}</span>
                             <span className="text-sm font-bold">{member.display_name}</span>
                           </div>
-                          <span className={`text-sm font-black ${balance > 0 ? "text-[#235c52]" : balance < 0 ? "text-[#d26348]" : "text-[#777a70]"}`}>
+                          <span className={`money-amount text-sm font-black ${balance > 0 ? "text-[#235c52]" : balance < 0 ? "text-[#d26348]" : "text-[#777a70]"}`}>
                             {balance > 0 ? "gets back " : balance < 0 ? "owes " : "settled "}
-                            {formatMoney(Math.abs(balance), group.base_currency)}
+                            <span className="money-amount">{formatMoney(Math.abs(balance), group.base_currency)}</span>
                           </span>
                         </div>
                       );
@@ -340,7 +340,7 @@ export default function Home() {
                       <div key={`${settlement.from_member_id}-${settlement.to_member_id}`} className="rounded-2xl bg-white/10 p-4">
                         <div className="flex items-center justify-between gap-3">
                           <p className="text-sm font-bold">{memberNames.get(settlement.from_member_id)} <span className="text-white/60">pays</span> {memberNames.get(settlement.to_member_id)}</p>
-                          <p className="shrink-0 text-sm font-black">{formatMoney(settlement.amount_minor, group.base_currency)}</p>
+                          <p className="money-amount shrink-0 text-sm font-black">{formatMoney(settlement.amount_minor, group.base_currency)}</p>
                         </div>
                         <button disabled={working} onClick={() => onRecordSettlement(settlement)} className="mt-3 rounded-full bg-white px-4 py-2 text-xs font-black text-[#235c52] disabled:opacity-60">
                           Mark as paid
