@@ -435,3 +435,26 @@ def fetch_group_balances(session: Session, group_id: str) -> dict[str, int]:
     if sum(balances.values()) != 0:
         raise RepositoryError(f"Group balances do not reconcile: {group_id}")
     return balances
+
+
+def fetch_group_total_spent(session: Session, group_id: str) -> int:
+    """Return gross expense spend in the group's base-currency minor units."""
+    with session.no_autoflush:
+        group = _require_group(session, group_id)
+        expenses = session.scalars(
+            select(Transaction)
+            .where(
+                Transaction.group_id == group_id,
+                Transaction.transaction_type == "expense",
+            )
+            .order_by(Transaction.occurred_at, Transaction.id)
+        ).all()
+
+    return sum(
+        _convert_allocations(
+            [("", transaction.amount_minor)],
+            transaction,
+            group.base_currency,
+        )[0][1]
+        for transaction in expenses
+    )

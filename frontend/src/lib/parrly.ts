@@ -1,0 +1,159 @@
+export interface ParrlyMember {
+  id: string;
+  display_name: string;
+  claimed: boolean;
+  joined_via: "manual" | "invite" | "link";
+}
+
+export interface ParrlyTransaction {
+  id: string;
+  transaction_type: "expense" | "transfer" | "income";
+  description: string;
+  amount_minor: number;
+  currency: string;
+  exchange_rate_snapshot: string;
+  occurred_at: string;
+  created_at: string;
+  payer_allocations: { member_id: string; amount_minor: number }[];
+  share_allocations: { member_id: string; amount_minor: number }[];
+}
+
+export interface ParrlyBalance {
+  member_id: string;
+  balance_minor: number;
+}
+
+export interface ParrlySettlement {
+  from_member_id: string;
+  to_member_id: string;
+  amount_minor: number;
+}
+
+export interface ParrlyGroup {
+  id: string;
+  name: string;
+  base_currency: string;
+  share_token: string;
+  members: ParrlyMember[];
+  transactions: ParrlyTransaction[];
+  balances: ParrlyBalance[];
+  suggested_settlements: ParrlySettlement[];
+  total_spent_minor: number;
+}
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...init?.headers,
+      },
+    });
+  } catch {
+    throw new Error("Can't reach Parrly's API. Check that the backend is running.");
+  }
+
+  if (!response.ok) {
+    let detail = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      // Keep the HTTP status message when the server does not return JSON.
+    }
+    throw new Error(detail);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+export const parrlyApi = {
+  getGroup: (groupId: string) => request<ParrlyGroup>(`/api/groups/${groupId}`),
+  getInvite: (shareToken: string) => request<ParrlyGroup>(`/api/share/${shareToken}`),
+  joinInvite: (shareToken: string, displayName: string) =>
+    request<{ group_id: string; group_name: string; member: ParrlyMember }>(
+      `/api/share/${shareToken}/members`,
+      {
+        method: "POST",
+        body: JSON.stringify({ display_name: displayName }),
+      },
+    ),
+  createGroup: (name: string, baseCurrency: string) =>
+    request<ParrlyGroup>("/api/groups", {
+      method: "POST",
+      body: JSON.stringify({ name, base_currency: baseCurrency }),
+    }),
+  addMember: (groupId: string, displayName: string) =>
+    request<ParrlyMember>(`/api/groups/${groupId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ display_name: displayName }),
+    }),
+  createTransaction: (
+    groupId: string,
+    transaction: {
+      transaction_type: ParrlyTransaction["transaction_type"];
+      description: string;
+      amount_minor: number;
+      currency: string;
+      payer_allocations: Record<string, number>;
+      share_allocations: Record<string, number>;
+    },
+  ) =>
+    request<ParrlyTransaction>(`/api/groups/${groupId}/transactions`, {
+      method: "POST",
+      body: JSON.stringify(transaction),
+    }),
+  updateTransaction: (
+    groupId: string,
+    transactionId: string,
+    transaction: {
+      transaction_type: ParrlyTransaction["transaction_type"];
+      description: string;
+      amount_minor: number;
+      currency: string;
+      payer_allocations: Record<string, number>;
+      share_allocations: Record<string, number>;
+    },
+  ) =>
+    request<ParrlyTransaction>(`/api/groups/${groupId}/transactions/${transactionId}`, {
+      method: "PUT",
+      body: JSON.stringify(transaction),
+    }),
+  deleteTransaction: (groupId: string, transactionId: string) =>
+    request<void>(`/api/groups/${groupId}/transactions/${transactionId}`, {
+      method: "DELETE",
+    }),
+};
+
+export function currencyFractionDigits(currency: string): number {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+  }).resolvedOptions().maximumFractionDigits ?? 2;
+}
+
+export function formatMoney(amountMinor: number, currency: string): string {
+  const fractionDigits = currencyFractionDigits(currency);
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+  }).format(amountMinor / 10 ** fractionDigits);
+}
+
+export function parseMoneyToMinorUnits(value: string, currency: string): number | null {
+  const fractionDigits = currencyFractionDigits(currency);
+  const expression = fractionDigits === 0
+    ? /^(?:0|[1-9]\d*)$/
+    : new RegExp(`^(?:0|[1-9]\\d*)(?:\\.\\d{0,${fractionDigits}})?$`);
+  if (!expression.test(value)) return null;
+
+  const [whole, fraction = ""] = value.split(".");
+  const minorUnits = BigInt(whole) * 10n ** BigInt(fractionDigits)
+    + BigInt((fraction + "0".repeat(fractionDigits)).slice(0, fractionDigits) || "0");
+  if (minorUnits > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(minorUnits);
+}

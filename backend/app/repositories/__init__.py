@@ -8,6 +8,7 @@ from .groups import (
     delete_transaction,
     edit_transaction,
     fetch_group_balances,
+    fetch_group_total_spent,
     rename_member,
 )
 
@@ -19,5 +20,6 @@ __all__ = [
     "delete_transaction",
     "edit_transaction",
     "fetch_group_balances",
+    "fetch_group_total_spent",
     "rename_member",
 ]

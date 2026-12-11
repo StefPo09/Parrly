@@ -9,9 +9,13 @@ Parrly is a group-expense tracking application for trips, roommates, couples, an
 - Net balance calculation and greedy debt simplification in the frontend core.
 - SQLAlchemy persistence models and an initial Alembic migration for groups, members, transactions, payers, and shares.
 - Repository functions for group creation, adding/renaming members, transaction create/edit/delete, and group balance reads.
-- A basic product landing page and FastAPI health, split, and balance endpoints.
+- A group dashboard with total spend, member net balances, suggested settlements, and a working “Mark as paid” action.
+- An expense form with single or multiple equal payers, selectable sharers, equal/exact/weighted splits, and a live remainder preview.
+- A newest-first activity feed with transaction edit/delete controls and a manual payment-recording form.
+- Shareable invite links with a group preview and account-free guest joining.
+- FastAPI endpoints for group, member, transaction, split, and balance operations.
 
-The persistence repository is not yet exposed through CRUD API routes. Authentication, live exchange-rate lookup, and interactive group management are also not implemented yet.
+Authentication and live exchange-rate lookup are still being built. Group links are bearer links: anyone with an invite can view the group and join it as an unclaimed member.
 
 ## Project structure
 
@@ -23,34 +27,70 @@ The persistence repository is not yet exposed through CRUD API routes. Authentic
 │   │   ├── database.py
 │   │   ├── domain/             # Split and balance calculations
 │   │   ├── models/             # SQLAlchemy entities and Pydantic schemas
-│   │   └── repositories/       # Atomic group, member, and transaction operations
+│   │   ├── repositories/       # Atomic group, member, and transaction operations
+│   │   └── routes/             # FastAPI HTTP endpoints
 │   ├── migrations/             # Alembic environment and schema revisions
 │   ├── requirements.txt
 │   └── tests/
 └── frontend/
     └── src/
-        ├── app/                # Next.js App Router UI
-        └── core/               # TypeScript split and settlement engines/tests
+        ├── app/                # Dashboard and invite onboarding routes
+        ├── components/         # Expense entry and reusable UI
+        ├── core/               # TypeScript split and settlement engines/tests
+        └── lib/                # Frontend API client
 ```
 
 ## Run locally
 
 ### Backend
 
-From the repository root, install the backend dependencies, apply migrations, and start FastAPI:
+Requirements: Python 3.10 or newer and the Python launcher (`py`). Choose the instructions for your terminal.
+
+#### PowerShell
+
+Open PowerShell in the repository root and run:
 
 ```powershell
 cd backend
-py -m pip install -r requirements.txt
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 py -m alembic upgrade head
 py -m uvicorn app.main:app --reload --port 8000
 ```
 
-The default database is SQLite at `backend/parrly.db`. Set `DATABASE_URL` to use another SQLAlchemy-supported database. The health check is at `http://localhost:8000/health`; interactive API documentation is at `http://localhost:8000/docs`.
+#### Git Bash
+
+Open Git Bash in the repository root and run:
+
+```bash
+cd backend
+py -m venv .venv
+source .venv/Scripts/activate
+python -m pip install -r requirements.txt
+python -m alembic upgrade head
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
+```
+
+In Git Bash, activate the environment with `source .venv/Scripts/activate`—the `.\.venv\Scripts\Activate.ps1` command is PowerShell-only.
+
+Keep the terminal open while the server runs. Open `http://127.0.0.1:8001/health`; it should return `{"status":"ok"}`. Use the same address with `/docs` for the interactive API docs. Port `8001` avoids Windows denying access to port `8000`; if it is also unavailable, choose another port such as `8080` and use that port in the URL.
+
+Do not run `python run.py`—there is no `run.py` in this project. Start the server with the `python -m uvicorn app.main:app ...` command above.
+
+If PowerShell blocks virtual-environment activation, skip activation and run the commands using the venv's Python explicitly:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+```
+
+The default SQLite database is `backend/parrly.db` (the working directory must be `backend` when running migrations or the server). For the PowerShell command above, the health check is at `http://localhost:8000/health`; interactive API documentation is at `http://localhost:8000/docs`.
 
 ### Frontend
 
-In another terminal:
+To use the UI, open a second PowerShell terminal in the repository root and run:
 
 ```powershell
 cd frontend
@@ -58,7 +98,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Open `http://localhost:3000`. The frontend uses `http://localhost:8000` for the API by default. When running the Git Bash backend on port `8001`, set this in the frontend terminal before `npm run dev`: `export NEXT_PUBLIC_API_URL="http://127.0.0.1:8001"`. In PowerShell, use `$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"`.
 
 ## Data model
 
@@ -69,7 +109,7 @@ The initial migration creates:
 - **Transactions**, with type (`expense`, `transfer`, or `income`), amount in minor units, currency, date, and an exchange-rate snapshot relative to the group base currency.
 - **Transaction payers** and **transaction shares**, which support multiple payers and participants.
 
-The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. Exchange rates must currently be supplied when writing a transaction; Parrly does not fetch rates.
+The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. Exchange rates must currently be supplied when writing a transaction; Parrly does not fetch rates. The dashboard persists the current group ID in browser local storage. The group’s invite token is used in `/join/<token>` links; invitees can preview the group, join under a display name, and start using it without an account.
 
 ## Tests and checks
 
@@ -80,11 +120,11 @@ cd backend
 py -m pytest
 ```
 
-Run the settlement unit tests from the frontend directory:
+Run the frontend core unit tests from the frontend directory:
 
 ```powershell
 cd frontend
-npx --yes tsx --test src/core/settle.test.ts
+npx --yes tsx --test src/core/splits.test.ts src/core/settle.test.ts
 ```
 
 Run the frontend production build:
