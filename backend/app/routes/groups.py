@@ -1,6 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field
@@ -49,6 +50,8 @@ class TransactionWrite(BaseModel):
     amount_minor: int = Field(gt=0)
     currency: str = Field(min_length=3, max_length=3)
     exchange_rate_snapshot: Decimal = Field(default=Decimal("1"), gt=0)
+    exchange_rate_override: bool = False
+    client_id: UUID | None = None
     payer_allocations: dict[str, int]
     share_allocations: dict[str, int]
     occurred_at: datetime | None = None
@@ -71,6 +74,8 @@ def _transaction_json(transaction: Transaction) -> dict:
         "amount_minor": transaction.amount_minor,
         "currency": transaction.currency,
         "exchange_rate_snapshot": str(transaction.exchange_rate_snapshot),
+        "exchange_rate_override": transaction.exchange_rate_override,
+        "client_id": transaction.client_id,
         "occurred_at": transaction.occurred_at.isoformat(),
         "created_at": transaction.created_at.isoformat(),
         "payer_allocations": [
@@ -231,6 +236,8 @@ def post_transaction(
             amount_minor=request.amount_minor,
             currency=request.currency,
             exchange_rate_snapshot=request.exchange_rate_snapshot,
+            exchange_rate_override=request.exchange_rate_override,
+            client_id=str(request.client_id) if request.client_id else None,
             payer_allocations=request.payer_allocations,
             share_allocations=request.share_allocations,
             occurred_at=request.occurred_at,
@@ -262,6 +269,7 @@ def put_transaction(
             amount_minor=request.amount_minor,
             currency=request.currency,
             exchange_rate_snapshot=request.exchange_rate_snapshot,
+            exchange_rate_override=request.exchange_rate_override,
             payer_allocations=request.payer_allocations,
             share_allocations=request.share_allocations,
             occurred_at=request.occurred_at,

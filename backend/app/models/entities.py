@@ -15,6 +15,7 @@ from sqlalchemy import (
     Numeric,
     String,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -88,10 +89,14 @@ class Member(Base):
 
     group: Mapped[Group] = relationship(back_populates="members")
     payments: Mapped[list["TransactionPayer"]] = relationship(
-        back_populates="member", overlaps="payers,transaction"
+        back_populates="member",
+        passive_deletes="all",
+        overlaps="payers,transaction",
     )
     shares: Mapped[list["TransactionShare"]] = relationship(
-        back_populates="member", overlaps="shares,transaction"
+        back_populates="member",
+        passive_deletes="all",
+        overlaps="shares,transaction",
     )
 
 
@@ -111,7 +116,12 @@ class Transaction(Base):
             "exchange_rate_snapshot > 0",
             name="ck_transactions_exchange_rate_positive",
         ),
+        CheckConstraint(
+            "exchange_rate_override IN (0, 1)",
+            name="ck_transactions_exchange_rate_override",
+        ),
         UniqueConstraint("id", "group_id", name="uq_transactions_id_group_id"),
+        UniqueConstraint("group_id", "client_id", name="uq_transactions_group_client_id"),
         Index("ix_transactions_group_date", "group_id", "occurred_at"),
     )
 
@@ -128,6 +138,10 @@ class Transaction(Base):
     exchange_rate_snapshot: Mapped[Decimal] = mapped_column(
         Numeric(20, 10), nullable=False, default=Decimal("1")
     )
+    exchange_rate_override: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default=false()
+    )
+    client_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )

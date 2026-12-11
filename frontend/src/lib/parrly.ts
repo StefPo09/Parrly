@@ -1,3 +1,8 @@
+import {
+  OfflineQueuedError,
+  queueOfflineMutation,
+} from "./offlineQueue";
+
 export interface ParrlyMember {
   id: string;
   display_name: string;
@@ -12,6 +17,7 @@ export interface ParrlyTransaction {
   amount_minor: number;
   currency: string;
   exchange_rate_snapshot: string;
+  exchange_rate_override: boolean;
   occurred_at: string;
   created_at: string;
   payer_allocations: { member_id: string; amount_minor: number }[];
@@ -41,9 +47,15 @@ export interface ParrlyGroup {
   total_spent_minor: number;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const canQueue = isTransactionMutation(path, method);
+  if (canQueue && typeof navigator !== "undefined" && !navigator.onLine) {
+    await queueOfflineMutation(path, method, init?.body?.toString());
+    throw new OfflineQueuedError();
+  }
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -54,7 +66,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       },
     });
   } catch {
-    throw new Error("Can't reach Parrly's API. Check that the backend is running.");
+    if (canQueue) {
+      await queueOfflineMutation(path, method, init?.body?.toString());
+      throw new OfflineQueuedError();
+    }
+    throw new Error(`Can't reach Parrly's API at ${API_BASE}. Check that the backend is running at this address.`);
   }
 
   if (!response.ok) {
@@ -69,6 +85,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+function isTransactionMutation(path: string, method: string): boolean {
+  return method !== "GET"
+    && /^\/api\/groups\/[^/]+\/transactions(?:\/[^/]+)?$/.test(path);
 }
 
 export const parrlyApi = {
@@ -99,13 +120,15 @@ export const parrlyApi = {
       description: string;
       amount_minor: number;
       currency: string;
+      exchange_rate_snapshot: string;
+      exchange_rate_override: boolean;
       payer_allocations: Record<string, number>;
       share_allocations: Record<string, number>;
     },
   ) =>
     request<ParrlyTransaction>(`/api/groups/${groupId}/transactions`, {
       method: "POST",
-      body: JSON.stringify(transaction),
+      body: JSON.stringify({ ...transaction, client_id: crypto.randomUUID() }),
     }),
   updateTransaction: (
     groupId: string,
@@ -115,6 +138,8 @@ export const parrlyApi = {
       description: string;
       amount_minor: number;
       currency: string;
+      exchange_rate_snapshot: string;
+      exchange_rate_override: boolean;
       payer_allocations: Record<string, number>;
       share_allocations: Record<string, number>;
     },

@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -119,6 +120,71 @@ def test_group_transaction_endpoint_rejects_bad_allocation_total(client: TestCli
     assert response.status_code == 422
 
 
+def test_non_base_expense_persists_manual_exchange_rate(client: TestClient):
+    group = client.post(
+        "/api/groups",
+        json={"name": "Currency trip", "base_currency": "EUR"},
+    ).json()
+    members = [
+        client.post(
+            f"/api/groups/{group['id']}/members",
+            json={"display_name": name},
+        ).json()
+        for name in ("Alex", "Blair")
+    ]
+    payload = {
+        "transaction_type": "expense",
+        "description": "USD dinner",
+        "amount_minor": 1000,
+        "currency": "USD",
+        "exchange_rate_snapshot": "0.92",
+        "exchange_rate_override": True,
+        "payer_allocations": {members[0]["id"]: 1000},
+        "share_allocations": {members[0]["id"]: 500, members[1]["id"]: 500},
+    }
+
+    created = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+
+    assert created.status_code == 201
+    assert created.json()["exchange_rate_snapshot"] == "0.9200000000"
+    assert created.json()["exchange_rate_override"] is True
+    assert [balance["balance_minor"] for balance in
+            client.get(f"/api/groups/{group['id']}").json()["balances"]] == [460, -460]
+
+    payload["exchange_rate_override"] = False
+    rejected = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+    assert rejected.status_code == 422
+
+
+def test_client_id_makes_transaction_creation_idempotent(client: TestClient):
+    group = client.post("/api/groups", json={"name": "Offline trip"}).json()
+    member = client.post(
+        f"/api/groups/{group['id']}/members",
+        json={"display_name": "Alex"},
+    ).json()
+    payload = {
+        "client_id": "d49723b4-9a7a-4a2d-b3c4-b96c3e58dc72",
+        "transaction_type": "expense",
+        "description": "Train",
+        "amount_minor": 800,
+        "currency": "USD",
+        "payer_allocations": {member["id"]: 800},
+        "share_allocations": {member["id"]: 800},
+    }
+
+    first = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+    retry = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+    changed = client.post(
+        f"/api/groups/{group['id']}/transactions",
+        json={**payload, "description": "Different transaction"},
+    )
+
+    assert first.status_code == retry.status_code == 201
+    assert retry.json()["id"] == first.json()["id"] == payload["client_id"]
+    assert changed.status_code == 422
+    assert len(client.get(f"/api/groups/{group['id']}").json()["transactions"]) == 1
+
+
 def test_expense_can_be_edited_and_deleted_through_api(client: TestClient):
     group = client.post("/api/groups", json={"name": "Editing"}).json()
     members = [
@@ -137,6 +203,7 @@ def test_expense_can_be_edited_and_deleted_through_api(client: TestClient):
             "currency": "USD",
             "payer_allocations": {members[0]["id"]: 500},
             "share_allocations": {members[0]["id"]: 250, members[1]["id"]: 250},
+            "occurred_at": "2020-01-02T03:04:05+00:00",
         },
     ).json()
 
@@ -153,6 +220,11 @@ def test_expense_can_be_edited_and_deleted_through_api(client: TestClient):
     )
     assert updated.status_code == 200
     assert updated.json()["description"] == "Corrected"
+    updated_date = datetime.fromisoformat(updated.json()["occurred_at"]).replace(
+        tzinfo=timezone.utc
+    )
+    original_date = datetime.fromisoformat(transaction["occurred_at"])
+    assert updated_date == original_date
     assert updated.json()["payer_allocations"] == [
         {"member_id": members[1]["id"], "amount_minor": 600}
     ]
@@ -196,3 +268,17 @@ def test_unknown_share_link_is_not_found(client: TestClient):
         "/api/share/not-a-real-token/members",
         json={"display_name": "Guest"},
     ).status_code == 404
+
+
+def test_local_frontend_on_fallback_port_is_allowed_by_cors(client: TestClient):
+    response = client.options(
+        "/api/groups",
+        headers={
+            "Origin": "http://localhost:3001",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-client-mutation-id",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3001"
+    assert "x-client-mutation-id" in response.headers["access-control-allow-headers"]
