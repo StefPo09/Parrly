@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export type SplitMode = "equal" | "exact" | "weight" | "percentage";
 
 export class SplitValidationError extends Error {
@@ -7,16 +9,143 @@ export class SplitValidationError extends Error {
   }
 }
 
-function assertMinorUnits(amount: number, name = "Amount"): void {
-  if (!Number.isSafeInteger(amount) || amount < 0) {
-    throw new SplitValidationError(`${name} must be a non-negative safe integer minor-unit amount`);
-  }
+const minorUnitAmountSchema = z.number()
+  .int("Amount must be an integer number of minor units")
+  .min(0, "Amount must not be negative")
+  .max(Number.MAX_SAFE_INTEGER, "Amount exceeds the safe integer range");
+const sharerCountSchema = z.number()
+  .int("Sharer count must be an integer")
+  .min(1, "At least one sharer is required");
+const nonNegativeValueSchema = z.number()
+  .finite("Split values must be finite numbers")
+  .min(0, "Split values must not be negative");
+const nonEmptyValuesSchema = z.array(nonNegativeValueSchema)
+  .min(1, "At least one sharer is required");
+
+interface DecimalFraction {
+  numerator: bigint;
+  denominator: bigint;
 }
 
-function assertSharers(sharerCount: number): void {
-  if (!Number.isSafeInteger(sharerCount) || sharerCount <= 0) {
-    throw new SplitValidationError("At least one sharer is required");
+function toDecimalFraction(value: number): DecimalFraction {
+  const text = value.toString().toLowerCase();
+  const [coefficient, exponentText = "0"] = text.split("e");
+  const exponent = Number(exponentText);
+  const decimalParts = coefficient.split(".");
+  const digits = (decimalParts[0] + (decimalParts[1] ?? "")).replace(/^0+/, "") || "0";
+  const decimalPlaces = decimalParts[1]?.length ?? 0;
+  const power = decimalPlaces - exponent;
+
+  let numerator = BigInt(digits);
+  let denominator = 1n;
+  if (power > 0) denominator = 10n ** BigInt(power);
+  if (power < 0) numerator *= 10n ** BigInt(-power);
+  return { numerator, denominator };
+}
+
+function sumAsFraction(values: number[]): DecimalFraction {
+  const fractions = values.map(toDecimalFraction);
+  const denominator = fractions.reduce(
+    (largest, fraction) => (fraction.denominator > largest ? fraction.denominator : largest),
+    1n,
+  );
+  return {
+    numerator: fractions.reduce(
+      (sum, fraction) => sum + fraction.numerator * (denominator / fraction.denominator),
+      0n,
+    ),
+    denominator,
+  };
+}
+
+const exactValuesSchema = z.array(minorUnitAmountSchema)
+  .min(1, "At least one sharer is required")
+  .superRefine((values, context) => {
+    const sum = values.reduce((total, value) => total + value, 0);
+    if (!Number.isSafeInteger(sum)) {
+      context.addIssue({ code: "custom", message: "Exact shares exceed the safe integer range" });
+    }
+  });
+
+const positiveWeightValuesSchema = nonEmptyValuesSchema.refine(
+  (values) => sumAsFraction(values).numerator > 0n,
+  "Split weights must have a positive total",
+);
+
+const percentageValuesSchema = nonEmptyValuesSchema.superRefine((values, context) => {
+  const sum = sumAsFraction(values);
+  if (sum.numerator !== 100n * sum.denominator) {
+    context.addIssue({ code: "custom", message: "Percentages must add up to 100" });
   }
+});
+
+export const equalSplitInputSchema = z.object({
+  totalMinorUnits: minorUnitAmountSchema,
+  sharerCount: sharerCountSchema,
+});
+
+export const exactSplitInputSchema = z.object({
+  totalMinorUnits: minorUnitAmountSchema,
+  exactAmounts: exactValuesSchema,
+}).superRefine(({ totalMinorUnits, exactAmounts }, context) => {
+  const sum = exactAmounts.reduce((total, amount) => total + amount, 0);
+  if (Number.isSafeInteger(sum) && sum !== totalMinorUnits) {
+    context.addIssue({
+      code: "custom",
+      message: "Exact shares must add up to the transaction amount",
+      path: ["exactAmounts"],
+    });
+  }
+});
+
+export const weightedSplitInputSchema = z.object({
+  totalMinorUnits: minorUnitAmountSchema,
+  weights: positiveWeightValuesSchema,
+});
+
+export const percentageSplitInputSchema = z.object({
+  totalMinorUnits: minorUnitAmountSchema,
+  percentages: percentageValuesSchema,
+});
+
+export const splitExpenseInputSchema = z.discriminatedUnion("mode", [
+  z.object({
+    totalMinorUnits: minorUnitAmountSchema,
+    mode: z.literal("equal"),
+    sharerCount: sharerCountSchema,
+  }),
+  z.object({
+    totalMinorUnits: minorUnitAmountSchema,
+    mode: z.literal("exact"),
+    values: exactValuesSchema,
+  }).superRefine(({ totalMinorUnits, values }, context) => {
+    const sum = values.reduce((total, amount) => total + amount, 0);
+    if (Number.isSafeInteger(sum) && sum !== totalMinorUnits) {
+      context.addIssue({
+        code: "custom",
+        message: "Exact shares must add up to the transaction amount",
+        path: ["values"],
+      });
+    }
+  }),
+  z.object({
+    totalMinorUnits: minorUnitAmountSchema,
+    mode: z.literal("weight"),
+    values: positiveWeightValuesSchema,
+  }),
+  z.object({
+    totalMinorUnits: minorUnitAmountSchema,
+    mode: z.literal("percentage"),
+    values: percentageValuesSchema,
+  }),
+]);
+
+function parseInput<T>(schema: z.ZodType<T>, input: unknown): T {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    throw new SplitValidationError(result.error.issues.map((issue) => issue.message).join("; "));
+  }
+  return result.data;
 }
 
 /**
@@ -29,16 +158,22 @@ export function distributeRemainder(
   remainder: number,
   priorityOrder: number[] = allocations.map((_, index) => index),
 ): number[] {
-  const result = [...allocations];
-  assertSharers(result.length);
-
-  if (!Number.isSafeInteger(remainder)) {
-    throw new SplitValidationError("Remainder must be a safe integer");
-  }
+  const parsed = parseInput(
+    z.object({
+      allocations: z.array(minorUnitAmountSchema).min(1, "At least one sharer is required"),
+      remainder: z.number()
+        .int()
+        .min(Number.MIN_SAFE_INTEGER)
+        .max(Number.MAX_SAFE_INTEGER),
+      priorityOrder: z.array(z.number().int().min(0)).optional(),
+    }),
+    { allocations, remainder, priorityOrder },
+  );
+  const result = [...parsed.allocations];
 
   const seen = new Set<number>();
-  for (const index of priorityOrder) {
-    if (!Number.isSafeInteger(index) || index < 0 || index >= result.length) {
+  for (const index of parsed.priorityOrder ?? result.map((_, i) => i)) {
+    if (index >= result.length) {
       throw new SplitValidationError("Priority order contains an invalid sharer index");
     }
     if (seen.has(index)) {
@@ -47,7 +182,7 @@ export function distributeRemainder(
     seen.add(index);
   }
 
-  const order = [...priorityOrder];
+  const order = [...(parsed.priorityOrder ?? result.map((_, i) => i))];
   for (let index = 0; index < result.length && order.length < result.length; index += 1) {
     if (!seen.has(index)) order.push(index);
   }
@@ -83,64 +218,21 @@ export function distributeRemainder(
 }
 
 export function equalSplit(totalMinorUnits: number, sharerCount: number): number[] {
-  assertMinorUnits(totalMinorUnits);
-  assertSharers(sharerCount);
+  const input = parseInput(equalSplitInputSchema, { totalMinorUnits, sharerCount });
 
-  const base = Math.floor(totalMinorUnits / sharerCount);
-  const remainder = totalMinorUnits - base * sharerCount;
+  const base = Math.floor(input.totalMinorUnits / input.sharerCount);
+  const remainder = input.totalMinorUnits - base * input.sharerCount;
   return distributeRemainder(
-    Array(sharerCount).fill(base),
+    Array(input.sharerCount).fill(base),
     remainder,
   );
 }
 
 export function exactSplit(totalMinorUnits: number, exactAmounts: number[]): number[] {
-  assertMinorUnits(totalMinorUnits);
-  assertSharers(exactAmounts.length);
-
-  const result = exactAmounts.map((amount) => {
-    assertMinorUnits(amount, "Exact share");
-    return amount;
-  });
-  const sum = result.reduce((current, amount) => current + amount, 0);
-  if (!Number.isSafeInteger(sum)) {
-    throw new SplitValidationError("Exact shares sum to an unsafe integer");
-  }
-  if (sum !== totalMinorUnits) {
-    throw new SplitValidationError("Exact shares must add up to the transaction amount");
-  }
-  return result;
-}
-
-interface DecimalFraction {
-  numerator: bigint;
-  denominator: bigint;
-}
-
-function toDecimalFraction(value: number): DecimalFraction {
-  if (!Number.isFinite(value) || value < 0) {
-    throw new SplitValidationError("Split values must be finite and non-negative");
-  }
-
-  const text = value.toString().toLowerCase();
-  const [coefficient, exponentText = "0"] = text.split("e");
-  const exponent = Number(exponentText);
-  const decimalParts = coefficient.split(".");
-  const digits = (decimalParts[0] + (decimalParts[1] ?? "")).replace(/^0+/, "") || "0";
-  const decimalPlaces = decimalParts[1]?.length ?? 0;
-  const power = decimalPlaces - exponent;
-
-  let numerator = BigInt(digits);
-  let denominator = 1n;
-  if (power > 0) denominator = 10n ** BigInt(power);
-  if (power < 0) numerator *= 10n ** BigInt(-power);
-  return { numerator, denominator };
+  return parseInput(exactSplitInputSchema, { totalMinorUnits, exactAmounts }).exactAmounts;
 }
 
 function proportionalSplit(totalMinorUnits: number, values: number[]): number[] {
-  assertMinorUnits(totalMinorUnits);
-  assertSharers(values.length);
-
   const fractions = values.map(toDecimalFraction);
   const scale = fractions.reduce(
     (largest, fraction) => (fraction.denominator > largest ? fraction.denominator : largest),
@@ -179,7 +271,8 @@ function proportionalSplit(totalMinorUnits: number, values: number[]): number[] 
 }
 
 export function weightedSplit(totalMinorUnits: number, weights: number[]): number[] {
-  return proportionalSplit(totalMinorUnits, weights);
+  const input = parseInput(weightedSplitInputSchema, { totalMinorUnits, weights });
+  return proportionalSplit(input.totalMinorUnits, input.weights);
 }
 
 export function shareSplit(totalMinorUnits: number, shares: number[]): number[] {
@@ -187,19 +280,8 @@ export function shareSplit(totalMinorUnits: number, shares: number[]): number[] 
 }
 
 export function percentageSplit(totalMinorUnits: number, percentages: number[]): number[] {
-  const fractions = percentages.map(toDecimalFraction);
-  const scale = fractions.reduce(
-    (largest, fraction) => (fraction.denominator > largest ? fraction.denominator : largest),
-    1n,
-  );
-  const numerator = fractions.reduce(
-    (sum, fraction) => sum + fraction.numerator * (scale / fraction.denominator),
-    0n,
-  );
-  if (numerator !== 100n * scale) {
-    throw new SplitValidationError("Percentages must add up to 100");
-  }
-  return proportionalSplit(totalMinorUnits, percentages);
+  const input = parseInput(percentageSplitInputSchema, { totalMinorUnits, percentages });
+  return proportionalSplit(input.totalMinorUnits, input.percentages);
 }
 
 export function splitExpense(
@@ -207,15 +289,16 @@ export function splitExpense(
   mode: SplitMode,
   values?: number[],
 ): number[] {
-  if (mode === "equal") {
-    if (values?.length) return equalSplit(totalMinorUnits, values.length);
-    throw new SplitValidationError("Equal splits require a sharer count");
-  }
-  if (!values?.length) throw new SplitValidationError("Split values are required");
-  if (mode === "exact") return exactSplit(totalMinorUnits, values);
-  if (mode === "weight") return weightedSplit(totalMinorUnits, values);
-  if (mode === "percentage") return percentageSplit(totalMinorUnits, values);
-  throw new SplitValidationError(`Unsupported split mode: ${String(mode)}`);
+  const input = parseInput(
+    splitExpenseInputSchema,
+    mode === "equal"
+      ? { totalMinorUnits, mode, sharerCount: values?.length }
+      : { totalMinorUnits, mode, values },
+  );
+  if (input.mode === "equal") return equalSplit(input.totalMinorUnits, input.sharerCount);
+  if (input.mode === "exact") return exactSplit(input.totalMinorUnits, input.values);
+  if (input.mode === "weight") return weightedSplit(input.totalMinorUnits, input.values);
+  return percentageSplit(input.totalMinorUnits, input.values);
 }
 
 // Common aliases for callers that use "amount", "shares", or "weights" terminology.

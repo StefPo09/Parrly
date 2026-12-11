@@ -1,0 +1,437 @@
+"""Atomic repository operations for groups, members, and transactions."""
+
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
+from typing import Literal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from ..models import Group, Member, Transaction, TransactionPayer, TransactionShare
+from ..models.entities import utc_now
+
+
+TransactionType = Literal["expense", "transfer", "income"]
+AllocationMap = Mapping[str, int]
+_TRANSACTION_TYPES = {"expense", "transfer", "income"}
+_CURRENCY_EXPONENTS = {
+    "BIF": 0, "CLP": 0, "DJF": 0, "GNF": 0, "ISK": 0, "JPY": 0,
+    "KMF": 0, "KRW": 0, "PYG": 0, "RWF": 0, "UGX": 0, "UYI": 0,
+    "VND": 0, "VUV": 0, "XAF": 0, "XOF": 0, "XPF": 0,
+    "BHD": 3, "IQD": 3, "JOD": 3, "KWD": 3, "LYD": 3, "OMR": 3,
+    "TND": 3,
+    "CLF": 4,
+}
+
+
+class RepositoryError(ValueError):
+    """Raised when a requested persistence operation violates domain rules."""
+
+
+@contextmanager
+def _atomic(session: Session) -> Iterator[None]:
+    transaction = session.begin_nested() if session.in_transaction() else session.begin()
+    with transaction:
+        yield
+
+
+def _required_text(value: str, label: str, maximum: int) -> str:
+    if not isinstance(value, str):
+        raise RepositoryError(f"{label} must be text")
+    value = value.strip()
+    if not value or len(value) > maximum:
+        raise RepositoryError(f"{label} must contain between 1 and {maximum} characters")
+    return value
+
+
+def _currency(value: str, label: str = "Currency") -> str:
+    currency = value.strip().upper() if isinstance(value, str) else ""
+    if len(currency) != 3 or not currency.isascii() or not currency.isalpha():
+        raise RepositoryError(f"{label} must be a three-letter currency code")
+    return currency
+
+
+def _positive_amount(amount: int, label: str) -> int:
+    if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+        raise RepositoryError(f"{label} must be a positive integer minor-unit amount")
+    if not isinstance(amount, int) or amount > 9_007_199_254_740_991:
+        raise RepositoryError(f"{label} exceeds the safe integer range")
+    return amount
+
+
+def _validate_allocations(
+    allocations: AllocationMap,
+    transaction_amount: int,
+    label: str,
+) -> dict[str, int]:
+    if not isinstance(allocations, Mapping) or not allocations:
+        raise RepositoryError(f"At least one {label} allocation is required")
+    normalized: dict[str, int] = {}
+    for member_id, amount in allocations.items():
+        if not isinstance(member_id, str) or not member_id.strip():
+            raise RepositoryError(f"{label} allocations require valid member IDs")
+        if member_id in normalized:
+            raise RepositoryError(f"Duplicate {label} allocation for member {member_id}")
+        normalized[member_id] = _positive_amount(amount, f"{label} allocation")
+    if sum(normalized.values()) != transaction_amount:
+        raise RepositoryError(f"{label} allocations must sum to the transaction amount")
+    return normalized
+
+
+def _validate_rate(exchange_rate_snapshot: Decimal | int | float | str) -> Decimal:
+    try:
+        rate = Decimal(str(exchange_rate_snapshot))
+    except (InvalidOperation, TypeError, ValueError) as error:
+        raise RepositoryError("Exchange rate must be a positive decimal") from error
+    if not rate.is_finite() or rate <= 0 or rate >= Decimal("10000000000"):
+        raise RepositoryError("Exchange rate must be positive and within the supported range")
+    quantized = rate.quantize(Decimal("0.0000000001"))
+    if quantized != rate:
+        raise RepositoryError("Exchange rate supports at most 10 decimal places")
+    return quantized
+
+
+def _validate_transaction(
+    transaction_type: str,
+    description: str,
+    amount_minor: int,
+    currency: str,
+    exchange_rate_snapshot: Decimal | int | float | str,
+    payer_allocations: AllocationMap,
+    share_allocations: AllocationMap,
+) -> tuple[str, str, int, str, Decimal, dict[str, int], dict[str, int]]:
+    if transaction_type not in _TRANSACTION_TYPES:
+        raise RepositoryError("Transaction type must be expense, transfer, or income")
+    description = _required_text(description, "Description", 160)
+    amount_minor = _positive_amount(amount_minor, "Transaction amount")
+    currency = _currency(currency)
+    rate = _validate_rate(exchange_rate_snapshot)
+    payers = _validate_allocations(payer_allocations, amount_minor, "payer")
+    shares = _validate_allocations(share_allocations, amount_minor, "share")
+    return transaction_type, description, amount_minor, currency, rate, payers, shares
+
+
+def _require_group(session: Session, group_id: str) -> Group:
+    group = session.get(Group, group_id)
+    if group is None:
+        raise RepositoryError(f"Group not found: {group_id}")
+    return group
+
+
+def _require_members(session: Session, group_id: str, member_ids: set[str]) -> None:
+    found = set(
+        session.scalars(
+            select(Member.id).where(
+                Member.group_id == group_id,
+                Member.id.in_(member_ids),
+            )
+        )
+    ) if member_ids else set()
+    missing = member_ids - found
+    if missing:
+        raise RepositoryError(
+            "Members must belong to this group; invalid member IDs: "
+            + ", ".join(sorted(missing))
+        )
+
+
+def create_group(
+    session: Session,
+    name: str,
+    base_currency: str = "USD",
+) -> Group:
+    name = _required_text(name, "Group name", 120)
+    base_currency = _currency(base_currency, "Base currency")
+    with _atomic(session):
+        group = Group(name=name, base_currency=base_currency)
+        session.add(group)
+        session.flush()
+    return group
+
+
+def add_member(
+    session: Session,
+    group_id: str,
+    display_name: str,
+    *,
+    joined_via: Literal["manual", "invite", "link"] = "manual",
+    claimed_user_id: str | None = None,
+) -> Member:
+    display_name = _required_text(display_name, "Member name", 80)
+    if joined_via not in {"manual", "invite", "link"}:
+        raise RepositoryError("joined_via must be manual, invite, or link")
+    if claimed_user_id is not None:
+        claimed_user_id = _required_text(claimed_user_id, "Claimed user ID", 255)
+    with _atomic(session):
+        _require_group(session, group_id)
+        member = Member(
+            group_id=group_id,
+            display_name=display_name,
+            joined_via=joined_via,
+            claimed_user_id=claimed_user_id,
+            claimed_at=utc_now() if claimed_user_id else None,
+        )
+        session.add(member)
+        session.flush()
+    return member
+
+
+def rename_member(
+    session: Session,
+    group_id: str,
+    member_id: str,
+    display_name: str,
+) -> Member:
+    display_name = _required_text(display_name, "Member name", 80)
+    with _atomic(session):
+        member = session.scalar(
+            select(Member).where(Member.group_id == group_id, Member.id == member_id)
+        )
+        if member is None:
+            raise RepositoryError(f"Member not found in group: {member_id}")
+        member.display_name = display_name
+        session.flush()
+    return member
+
+
+def create_transaction(
+    session: Session,
+    group_id: str,
+    *,
+    transaction_type: TransactionType,
+    description: str,
+    amount_minor: int,
+    currency: str,
+    payer_allocations: AllocationMap,
+    share_allocations: AllocationMap,
+    exchange_rate_snapshot: Decimal | int | float | str = Decimal("1"),
+    occurred_at: datetime | None = None,
+) -> Transaction:
+    (
+        transaction_type,
+        description,
+        amount_minor,
+        currency,
+        exchange_rate_snapshot,
+        payers,
+        shares,
+    ) = _validate_transaction(
+        transaction_type,
+        description,
+        amount_minor,
+        currency,
+        exchange_rate_snapshot,
+        payer_allocations,
+        share_allocations,
+    )
+    if occurred_at is not None and not isinstance(occurred_at, datetime):
+        raise RepositoryError("Transaction date must be a datetime")
+
+    with _atomic(session):
+        _require_group(session, group_id)
+        _require_members(session, group_id, set(payers) | set(shares))
+        transaction = Transaction(
+            group_id=group_id,
+            transaction_type=transaction_type,
+            description=description,
+            amount_minor=amount_minor,
+            currency=currency,
+            exchange_rate_snapshot=exchange_rate_snapshot,
+            occurred_at=occurred_at or utc_now(),
+        )
+        session.add(transaction)
+        session.flush()
+        transaction.payers.extend(
+            TransactionPayer(
+                group_id=group_id,
+                member_id=member_id,
+                amount_minor=amount,
+            )
+            for member_id, amount in payers.items()
+        )
+        transaction.shares.extend(
+            TransactionShare(
+                group_id=group_id,
+                member_id=member_id,
+                amount_minor=amount,
+            )
+            for member_id, amount in shares.items()
+        )
+        session.flush()
+    return transaction
+
+
+def edit_transaction(
+    session: Session,
+    group_id: str,
+    transaction_id: str,
+    *,
+    transaction_type: TransactionType,
+    description: str,
+    amount_minor: int,
+    currency: str,
+    payer_allocations: AllocationMap,
+    share_allocations: AllocationMap,
+    exchange_rate_snapshot: Decimal | int | float | str = Decimal("1"),
+    occurred_at: datetime | None = None,
+) -> Transaction:
+    (
+        transaction_type,
+        description,
+        amount_minor,
+        currency,
+        exchange_rate_snapshot,
+        payers,
+        shares,
+    ) = _validate_transaction(
+        transaction_type,
+        description,
+        amount_minor,
+        currency,
+        exchange_rate_snapshot,
+        payer_allocations,
+        share_allocations,
+    )
+    if occurred_at is not None and not isinstance(occurred_at, datetime):
+        raise RepositoryError("Transaction date must be a datetime")
+
+    with _atomic(session):
+        transaction = session.scalar(
+            select(Transaction)
+            .where(Transaction.group_id == group_id, Transaction.id == transaction_id)
+            .options(
+                selectinload(Transaction.payers),
+                selectinload(Transaction.shares),
+            )
+        )
+        if transaction is None:
+            raise RepositoryError(f"Transaction not found in group: {transaction_id}")
+        _require_members(session, group_id, set(payers) | set(shares))
+
+        transaction.transaction_type = transaction_type
+        transaction.description = description
+        transaction.amount_minor = amount_minor
+        transaction.currency = currency
+        transaction.exchange_rate_snapshot = exchange_rate_snapshot
+        if occurred_at is not None:
+            transaction.occurred_at = occurred_at
+
+        transaction.payers.clear()
+        transaction.shares.clear()
+        session.flush()
+        transaction.payers.extend(
+            TransactionPayer(
+                group_id=group_id,
+                member_id=member_id,
+                amount_minor=amount,
+            )
+            for member_id, amount in payers.items()
+        )
+        transaction.shares.extend(
+            TransactionShare(
+                group_id=group_id,
+                member_id=member_id,
+                amount_minor=amount,
+            )
+            for member_id, amount in shares.items()
+        )
+        session.flush()
+    return transaction
+
+
+def delete_transaction(session: Session, group_id: str, transaction_id: str) -> None:
+    with _atomic(session):
+        transaction = session.scalar(
+            select(Transaction).where(
+                Transaction.group_id == group_id,
+                Transaction.id == transaction_id,
+            )
+        )
+        if transaction is None:
+            raise RepositoryError(f"Transaction not found in group: {transaction_id}")
+        session.delete(transaction)
+        session.flush()
+
+
+def _currency_exponent(currency: str) -> int:
+    return _CURRENCY_EXPONENTS.get(currency, 2)
+
+
+def _convert_allocations(
+    allocations: list[tuple[str, int]],
+    transaction: Transaction,
+    base_currency: str,
+) -> list[tuple[str, int]]:
+    rate = Decimal(transaction.exchange_rate_snapshot)
+    unit_adjustment = Decimal(10) ** (
+        _currency_exponent(base_currency) - _currency_exponent(transaction.currency)
+    )
+    multiplier = rate * unit_adjustment
+    total_in_base_minor = int(
+        (Decimal(transaction.amount_minor) * multiplier).quantize(
+            Decimal("1"), rounding=ROUND_HALF_UP
+        )
+    )
+
+    raw_amounts = [Decimal(amount) * multiplier for _, amount in allocations]
+    rounded_down = [
+        int(amount.quantize(Decimal("1"), rounding=ROUND_FLOOR))
+        for amount in raw_amounts
+    ]
+    remainder = total_in_base_minor - sum(rounded_down)
+    order = sorted(
+        range(len(allocations)),
+        key=lambda index: (-(raw_amounts[index] - rounded_down[index]), index),
+    )
+    for index in order[:remainder]:
+        rounded_down[index] += 1
+    return [
+        (allocations[index][0], rounded_down[index])
+        for index in range(len(allocations))
+    ]
+
+
+def fetch_group_balances(session: Session, group_id: str) -> dict[str, int]:
+    """Return each member's net balance in the group's base-currency minor units."""
+    with session.no_autoflush:
+        group = _require_group(session, group_id)
+        transactions = session.scalars(
+            select(Transaction)
+            .where(Transaction.group_id == group_id)
+            .options(
+                selectinload(Transaction.payers),
+                selectinload(Transaction.shares),
+            )
+            .order_by(Transaction.occurred_at, Transaction.id)
+        ).all()
+        members = session.scalars(
+            select(Member).where(Member.group_id == group_id).order_by(Member.id)
+        ).all()
+
+    balances = {member.id: 0 for member in members}
+    for transaction in transactions:
+        payers = [(payer.member_id, payer.amount_minor) for payer in transaction.payers]
+        shares = [(share.member_id, share.amount_minor) for share in transaction.shares]
+        if (
+            not payers
+            or not shares
+            or sum(amount for _, amount in payers) != transaction.amount_minor
+            or sum(amount for _, amount in shares) != transaction.amount_minor
+        ):
+            raise RepositoryError(
+                f"Transaction allocations are inconsistent: {transaction.id}"
+            )
+        for member_id, amount in _convert_allocations(
+            payers, transaction, group.base_currency
+        ):
+            balances[member_id] += amount
+        for member_id, amount in _convert_allocations(
+            shares, transaction, group.base_currency
+        ):
+            balances[member_id] -= amount
+
+    if sum(balances.values()) != 0:
+        raise RepositoryError(f"Group balances do not reconcile: {group_id}")
+    return balances
