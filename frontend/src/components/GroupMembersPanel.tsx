@@ -25,25 +25,46 @@ export function GroupMembersPanel({
   onError: (message: string) => void;
 }) {
   const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const canManageAccess = group.access_level === "owner";
 
   async function addMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setBusy(true);
     try {
       await parrlyApi.addMember(group.id, name);
       setName("");
       await onChanged();
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : "Unable to add this member.");
+    } finally {
+      setBusy(false);
     }
   }
 
   async function removeMember(memberId: string, displayName: string) {
     if (!window.confirm(`Remove ${displayName}? Members with expense or payment history must stay to preserve the ledger.`)) return;
+    setBusy(true);
     try {
       await parrlyApi.deleteMember(group.id, memberId);
       await onChanged();
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : "Unable to remove this member.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeAccess(memberId: string, displayName: string) {
+    if (!window.confirm(`Revoke ${displayName}'s group access? They will lose access from this browser.`)) return;
+    setBusy(true);
+    try {
+      await parrlyApi.revokeMemberAccess(group.id, memberId);
+      await onChanged();
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : "Unable to revoke this member's access.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -54,7 +75,7 @@ export function GroupMembersPanel({
           <p className="accent-ink text-xs font-bold uppercase tracking-[0.14em]">People & access</p>
           <h2 className="mt-1 text-2xl font-black">Group members</h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-[#777a70]">
-            Invite links allow read-only previews and joining. Joining grants group-wide editing access to that browser; individual read/edit roles are not available.
+            Invite links allow read-only previews and joining. Joining grants group-wide editing access to that browser; only the group creator can revoke guest access or manage group lifecycle.
           </p>
         </div>
         <button
@@ -77,13 +98,23 @@ export function GroupMembersPanel({
                 <div>
                   <p className="text-sm font-bold">{member.display_name}</p>
                   <span className="surface-muted mt-1 inline-block rounded-full px-3 py-1 text-xs font-semibold text-[#686b61]">
-                    {member.claimed ? "Claimed account" : member.joined_via === "link" ? "Joined by link" : member.joined_via === "invite" ? "Invited" : "Added manually"}
+                    {member.claimed ? "Claimed account" : member.joined_via === "link" ? member.access_enabled ? "Joined by link · access active" : "Joined by link · access revoked" : member.joined_via === "invite" ? "Invited" : "Added manually"}
                   </span>
                 </div>
-                {!readOnly && (
+                {!readOnly && canManageAccess && member.joined_via === "link" && member.access_enabled && (
                   <button
                     type="button"
-                    disabled={working || hasHistory}
+                    disabled={working || busy}
+                    onClick={() => void revokeAccess(member.id, member.display_name)}
+                    className="rounded-full px-3 py-2 text-xs font-bold text-[#9b422e] hover:bg-[#fff0ec] disabled:opacity-40"
+                  >
+                    Revoke access
+                  </button>
+                )}
+                {!readOnly && canManageAccess && (member.joined_via !== "link" || !member.access_enabled) && (
+                  <button
+                    type="button"
+                    disabled={working || busy || hasHistory}
                     title={hasHistory ? "Keep members with ledger history to preserve balances" : "Remove member"}
                     onClick={() => void removeMember(member.id, member.display_name)}
                     className="rounded-full px-3 py-2 text-xs font-bold text-[#9b422e] hover:bg-[#fff0ec] disabled:cursor-not-allowed disabled:opacity-40"
@@ -102,7 +133,7 @@ export function GroupMembersPanel({
             <label htmlFor="member-name" className="text-sm font-bold">Add a member</label>
             <input id="member-name" required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} placeholder="Their name" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]" />
           </div>
-          <button disabled={working} className="accent-action rounded-full px-5 py-3.5 text-sm font-bold disabled:opacity-60">{working ? "Saving…" : "Add member"}</button>
+          <button disabled={working || busy} className="accent-action rounded-full px-5 py-3.5 text-sm font-bold disabled:opacity-60">{busy ? "Saving…" : "Add member"}</button>
         </form>
       )}
     </section>

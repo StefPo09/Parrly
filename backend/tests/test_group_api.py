@@ -176,6 +176,7 @@ def test_group_access_requires_scoped_credential_and_invites_are_read_join_only(
     created = client.post("/api/groups", json={"name": "Private ledger"}).json()
     group_id = created["id"]
     assert created["access_token"]
+    owner_headers = {"Authorization": f"Bearer {created['access_token']}"}
 
     missing = client.get(
         f"/api/groups/{group_id}",
@@ -191,6 +192,7 @@ def test_group_access_requires_scoped_credential_and_invites_are_read_join_only(
     invite_preview = client.get(f"/api/share/{created['share_token']}")
     assert invite_preview.status_code == 200
     assert invite_preview.json()["access_token"] is None
+    assert invite_preview.json()["access_level"] == "guest"
 
     joined = client.post(
         f"/api/share/{created['share_token']}/members",
@@ -205,8 +207,27 @@ def test_group_access_requires_scoped_credential_and_invites_are_read_join_only(
     )
     assert member_view.status_code == 200
     assert member_view.json()["members"][0]["display_name"] == "Guest"
+    assert member_view.json()["members"][0]["access_enabled"] is True
+    assert member_view.json()["access_level"] == "member"
+    member_rotate = client.post(
+        f"/api/groups/{group_id}/invite/rotate",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert member_rotate.status_code == 403
 
-    rotated = client.post(f"/api/groups/{group_id}/invite/rotate")
+    revoked = client.post(
+        f"/api/groups/{group_id}/members/{joined.json()['member']['id']}/revoke-access",
+        headers=owner_headers,
+    )
+    assert revoked.status_code == 200
+    assert revoked.json()["access_enabled"] is False
+    assert client.get(
+        f"/api/groups/{group_id}",
+        headers={"Authorization": f"Bearer {member_token}"},
+    ).status_code == 403
+    assert client.get(f"/api/groups/{group_id}", headers=owner_headers).status_code == 200
+
+    rotated = client.post(f"/api/groups/{group_id}/invite/rotate", headers=owner_headers)
     assert rotated.status_code == 200
     assert rotated.json()["share_token"] != created["share_token"]
     assert client.get(f"/api/share/{created['share_token']}").status_code == 404

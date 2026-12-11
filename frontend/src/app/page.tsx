@@ -392,8 +392,10 @@ export default function Home() {
               </div>
             </div>
             {!group.archived && <div className="mt-5 flex flex-wrap justify-end gap-2">
-              <button disabled={working} onClick={() => void onCloneGroup()} className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-60">New trip from members</button>
-              <button disabled={working} onClick={() => void onArchiveGroup()} className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold text-[#8e4939] disabled:opacity-60">Archive group</button>
+              {group.access_level === "owner" && <>
+                <button disabled={working} onClick={() => void onCloneGroup()} className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-60">New trip from members</button>
+                <button disabled={working} onClick={() => void onArchiveGroup()} className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold text-[#8e4939] disabled:opacity-60">Archive group</button>
+              </>}
               <button
                 disabled={!group.members.length || working}
                 onClick={() => {
@@ -589,7 +591,7 @@ export default function Home() {
               <button type="button" onClick={() => setShareOpen(false)} className="surface-panel rounded-full px-5 py-3 text-sm font-bold">Close</button>
               <button type="button" onClick={() => void onCopyInviteLink()} className="accent-action rounded-full px-5 py-3 text-sm font-bold">{linkCopied ? "Copied" : "Copy invite link"}</button>
             </div>
-            {!group.archived && <button type="button" disabled={working} onClick={() => void onRotateInvite()} className="mt-4 text-xs font-bold text-[#9b422e] disabled:opacity-50">Revoke and rotate invite link</button>}
+            {!group.archived && group.access_level === "owner" && <button type="button" disabled={working} onClick={() => void onRotateInvite()} className="mt-4 text-xs font-bold text-[#9b422e] disabled:opacity-50">Revoke and rotate invite link</button>}
           </section>
         </div>
       )}

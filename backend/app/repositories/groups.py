@@ -630,6 +630,21 @@ def delete_member(session: Session, group_id: str, member_id: str) -> None:
         session.flush()
 
 
+def revoke_member_access(session: Session, group_id: str, member_id: str) -> Member:
+    with _atomic(session):
+        member = session.scalar(
+            select(Member).where(Member.group_id == group_id, Member.id == member_id)
+        )
+        if member is None:
+            raise RepositoryError(f"Member not found in group: {member_id}")
+        _require_active_group(member.group)
+        if member.access_token_hash is None:
+            raise RepositoryError("Member has no active guest access to revoke")
+        member.access_token_hash = None
+        session.flush()
+    return member
+
+
 def create_transaction(
     session: Session,
     group_id: str,

@@ -9,6 +9,7 @@ export interface ParrlyMember {
   display_name: string;
   claimed: boolean;
   joined_via: "manual" | "invite" | "link";
+  access_enabled?: boolean;
 }
 
 export type ParrlyChecklistCategory = "documents" | "gear" | "before_leaving" | "other";
@@ -85,6 +86,7 @@ export interface ParrlyGroup {
   accent_color: ParrlyAccent;
   archived: boolean;
   share_token: string;
+  access_level?: "owner" | "member" | "guest";
   access_token?: string | null;
   members: ParrlyMember[];
   checklist_items: ParrlyChecklistItem[];
@@ -199,6 +201,11 @@ export const parrlyApi = {
     request<void>(`/api/groups/${groupId}/members/${memberId}`, {
       method: "DELETE",
     }),
+  revokeMemberAccess: (groupId: string, memberId: string) =>
+    request<{ id: string; access_enabled: boolean }>(
+      `/api/groups/${groupId}/members/${memberId}/revoke-access`,
+      { method: "POST" },
+    ),
   createChecklistItem: (
     groupId: string,
     item: { title: string; category: ParrlyChecklistCategory; assignee_id: string | null; client_id?: string },
