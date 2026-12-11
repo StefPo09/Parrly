@@ -6,7 +6,7 @@ import {
   type ParrlyGroup,
   type ParrlyTransaction,
 } from "@/lib/parrly";
-import { transactionsToCsv } from "@/lib/csvExport";
+import { downloadTransactionsCsv } from "@/lib/csvExport";
 
 type ActivityFeedProps = {
   group: ParrlyGroup;
@@ -80,21 +80,7 @@ export function ActivityFeed({ group, working, readOnly = false, onEdit, onDelet
   const days = activityDays(transactions);
 
   function downloadCsv() {
-    const blob = new Blob(["\uFEFF", transactionsToCsv({ ...group, transactions })], {
-      type: "text/csv;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    const filename = group.name
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-zA-Z0-9]+/g, "-")
-      .replace(/^-|-$/g, "")
-      .toLowerCase() || "group";
-    link.href = url;
-    link.download = `${filename}-transactions.csv`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadTransactionsCsv(group, transactions);
   }
 
   return (

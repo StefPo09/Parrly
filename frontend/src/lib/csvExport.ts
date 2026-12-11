@@ -60,3 +60,24 @@ export function transactionsToCsv(group: ParrlyGroup): string {
 
   return rows.map((row) => row.map(escapeCsvCell).join(",")).join("\r\n");
 }
+
+export function downloadTransactionsCsv(
+  group: ParrlyGroup,
+  transactions: ParrlyGroup["transactions"] = group.transactions,
+): void {
+  const blob = new Blob(["\uFEFF", transactionsToCsv({ ...group, transactions })], {
+    type: "text/csv;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  const filename = group.name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .toLowerCase() || "group";
+  link.href = url;
+  link.download = `${filename}-transactions.csv`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
