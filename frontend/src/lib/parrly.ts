@@ -10,6 +10,15 @@ export interface ParrlyMember {
   joined_via: "manual" | "invite" | "link";
 }
 
+export type ParrlyAccent = "terracotta" | "forest" | "cobalt" | "slate";
+
+export const GROUP_ACCENTS: { id: ParrlyAccent; label: string }[] = [
+  { id: "terracotta", label: "Terracotta" },
+  { id: "forest", label: "Forest" },
+  { id: "cobalt", label: "Cobalt" },
+  { id: "slate", label: "Slate" },
+];
+
 export interface ParrlyTransaction {
   id: string;
   transaction_type: "expense" | "transfer" | "income";
@@ -39,6 +48,7 @@ export interface ParrlyGroup {
   id: string;
   name: string;
   base_currency: string;
+  accent_color: ParrlyAccent;
   share_token: string;
   members: ParrlyMember[];
   transactions: ParrlyTransaction[];
@@ -103,10 +113,14 @@ export const parrlyApi = {
         body: JSON.stringify({ display_name: displayName }),
       },
     ),
-  createGroup: (name: string, baseCurrency: string) =>
+  createGroup: (name: string, baseCurrency: string, accentColor: ParrlyAccent) =>
     request<ParrlyGroup>("/api/groups", {
       method: "POST",
-      body: JSON.stringify({ name, base_currency: baseCurrency }),
+      body: JSON.stringify({
+        name,
+        base_currency: baseCurrency,
+        accent_color: accentColor,
+      }),
     }),
   addMember: (groupId: string, displayName: string) =>
     request<ParrlyMember>(`/api/groups/${groupId}/members`, {

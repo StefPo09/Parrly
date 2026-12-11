@@ -1,8 +1,16 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7f8f5;
-  --foreground: #171813;
+  color-scheme: light;
+  --background: #fafaf9;
+  --foreground: #181a1f;
+  --surface-raised: #ffffff;
+  --surface-muted: #f4f4f2;
+  --border-subtle: #e4e4e2;
+  --text-muted: #686b70;
+  --accent: #356056;
+  --accent-strong: #294d45;
+  --accent-soft: #e9f0ed;
 }
 
 @theme inline {
@@ -22,6 +30,159 @@ body {
   box-sizing: border-box;
 }
 
+.app-shell,
+.invite-shell {
+  min-height: 100vh;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+.surface-panel {
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-raised);
+  box-shadow: none;
+}
+
+.surface-muted {
+  background-color: var(--surface-muted);
+}
+
+.text-muted {
+  color: var(--text-muted);
+}
+
+.accent-fill {
+  background-color: var(--accent);
+  color: #ffffff;
+}
+
+.accent-ink {
+  color: var(--accent);
+}
+
+.accent-soft {
+  background-color: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.accent-action {
+  background-color: var(--accent);
+  color: #ffffff;
+}
+
+.accent-action:hover {
+  background-color: var(--accent-strong);
+}
+
+.accent-choice {
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-raised);
+  color: var(--foreground);
+}
+
+.accent-choice:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.accent-chip {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  border-radius: 9999px;
+  background-color: var(--accent);
+}
+
+.app-shell[data-accent="terracotta"],
+.invite-shell[data-accent="terracotta"],
+.accent-choice[data-accent="terracotta"] {
+  --accent: #b65b43;
+  --accent-strong: #914532;
+  --accent-soft: #f5e9e4;
+}
+
+.app-shell[data-accent="forest"],
+.invite-shell[data-accent="forest"],
+.accent-choice[data-accent="forest"] {
+  --accent: #356056;
+  --accent-strong: #294d45;
+  --accent-soft: #e9f0ed;
+}
+
+.app-shell[data-accent="cobalt"],
+.invite-shell[data-accent="cobalt"],
+.accent-choice[data-accent="cobalt"] {
+  --accent: #3e5f9a;
+  --accent-strong: #304a78;
+  --accent-soft: #e9eef7;
+}
+
+.app-shell[data-accent="slate"],
+.invite-shell[data-accent="slate"],
+.accent-choice[data-accent="slate"] {
+  --accent: #596573;
+  --accent-strong: #414b56;
+  --accent-soft: #eceff1;
+}
+
 .money-amount {
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --background: #111214;
+    --foreground: #f1f1ef;
+    --surface-raised: #181a1f;
+    --surface-muted: #202227;
+    --border-subtle: #303238;
+    --text-muted: #a4a6ab;
+  }
+
+  .app-shell [class~="bg-white"],
+  .invite-shell [class~="bg-white"] {
+    background-color: var(--surface-raised);
+  }
+
+  .app-shell [class*="bg-[#f7f8f5]"],
+  .invite-shell [class*="bg-[#f7f8f5]"],
+  .app-shell [class*="bg-[#f3f4ef]"],
+  .invite-shell [class*="bg-[#f3f4ef]"] {
+    background-color: var(--surface-muted);
+  }
+
+  .app-shell [class*="border-[#e1e3dc]"],
+  .invite-shell [class*="border-[#e1e3dc]"],
+  .app-shell [class*="border-[#dfe1da]"],
+  .invite-shell [class*="border-[#dfe1da]"] {
+    border-color: var(--border-subtle);
+  }
+
+  .app-shell [class*="text-[#171813]"],
+  .invite-shell [class*="text-[#171813]"] {
+    color: var(--foreground);
+  }
+
+  .app-shell [class*="text-[#777a70]"],
+  .invite-shell [class*="text-[#777a70]"],
+  .app-shell [class*="text-[#74776d]"],
+  .invite-shell [class*="text-[#74776d]"],
+  .app-shell [class*="text-[#85887d]"],
+  .invite-shell [class*="text-[#85887d]"],
+  .app-shell [class*="text-[#686b61]"],
+  .invite-shell [class*="text-[#686b61]"],
+  .app-shell [class*="text-[#a0a297]"],
+  .invite-shell [class*="text-[#a0a297]"] {
+    color: var(--text-muted);
+  }
+
+  .app-shell input,
+  .app-shell select,
+  .invite-shell input,
+  .invite-shell select {
+    border-color: var(--border-subtle);
+    background-color: var(--surface-raised);
+    color: var(--foreground);
+  }
 }

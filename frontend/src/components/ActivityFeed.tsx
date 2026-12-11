@@ -25,21 +25,21 @@ function allocationNames(
 
 export function ActivityFeed({ group, working, onEdit, onDelete }: ActivityFeedProps) {
   return (
-    <section className="mt-5 rounded-[24px] border border-[#e1e3dc] bg-white p-5 sm:p-7">
+    <section className="surface-panel mt-5 rounded-[24px] p-5 sm:p-7">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-black">Recent activity</h2>
           <p className="mt-1 text-sm text-[#85887d]">Expenses and payments, newest first</p>
         </div>
         {group.transactions.length > 0 && (
-          <span className="rounded-full bg-[#f3f4ef] px-3 py-1 text-xs font-bold text-[#777a70]">
+          <span className="surface-muted rounded-full px-3 py-1 text-xs font-bold text-[#777a70]">
             {group.transactions.length} {group.transactions.length === 1 ? "transaction" : "transactions"}
           </span>
         )}
       </div>
 
       {group.transactions.length === 0 ? (
-        <p className="mt-5 rounded-xl bg-[#f7f8f5] p-4 text-sm text-[#777a70]">
+        <p className="surface-muted mt-5 rounded-xl p-4 text-sm text-[#777a70]">
           No activity yet. Add an expense to get started.
         </p>
       ) : (
@@ -51,7 +51,7 @@ export function ActivityFeed({ group, working, onEdit, onDelete }: ActivityFeedP
             return (
               <article key={transaction.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
                 <div className="flex min-w-[220px] flex-1 items-start gap-3">
-                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-black ${isTransfer ? "bg-[#edf2e9] text-[#235c52]" : "bg-[#fff0ec] text-[#d26348]"}`}>
+                  <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-black ${isTransfer ? "accent-soft" : "bg-[#fff0ec] text-[#d26348]"}`}>
                     {isTransfer ? "↗" : "↙"}
                   </span>
                   <div className="min-w-0">

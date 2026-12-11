@@ -99,6 +99,28 @@ def test_group_dashboard_create_members_and_record_settlement(client: TestClient
     assert [balance["balance_minor"] for balance in settled_dashboard["balances"]] == [0, 0]
 
 
+def test_group_accent_is_persisted_and_returned_in_dashboard_and_invite(client: TestClient):
+    created = client.post(
+        "/api/groups",
+        json={
+            "name": "Blue hour",
+            "base_currency": "EUR",
+            "accent_color": "cobalt",
+        },
+    )
+    assert created.status_code == 201
+    group = created.json()
+    assert group["accent_color"] == "cobalt"
+    assert client.get(f"/api/groups/{group['id']}").json()["accent_color"] == "cobalt"
+    assert client.get(f"/api/share/{group['share_token']}").json()["accent_color"] == "cobalt"
+
+    invalid = client.post(
+        "/api/groups",
+        json={"name": "Invalid color", "accent_color": "rainbow"},
+    )
+    assert invalid.status_code == 422
+
+
 def test_group_transaction_endpoint_rejects_bad_allocation_total(client: TestClient):
     group = client.post("/api/groups", json={"name": "Trip"}).json()
     member = client.post(

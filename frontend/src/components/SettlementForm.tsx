@@ -63,7 +63,7 @@ export function SettlementForm({ group, onCancel, onSaved }: SettlementFormProps
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17201dcc] p-4">
-      <form onSubmit={submit} className="my-auto w-full max-w-[480px] rounded-[26px] bg-white p-6 shadow-2xl sm:p-7">
+      <form onSubmit={submit} className="surface-panel my-auto w-full max-w-[480px] rounded-[26px] p-6 sm:p-7">
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#85887d]">Settlement</p>
         <h2 className="mt-1 text-2xl font-black tracking-[-0.04em]">Record a payment</h2>
         {error && <p role="alert" className="mt-4 rounded-xl bg-[#fff0ec] px-4 py-3 text-sm font-semibold text-[#9b422e]">{error}</p>}
@@ -91,8 +91,8 @@ export function SettlementForm({ group, onCancel, onSaved }: SettlementFormProps
         <p className="mt-2 text-xs text-[#85887d]">This payment will update balances by <span className="money-amount">{amount && parseMoneyToMinorUnits(amount, group.base_currency) ? formatMoney(parseMoneyToMinorUnits(amount, group.base_currency) ?? 0, group.base_currency) : "the entered amount"}</span>.</p>
 
         <div className="mt-6 flex justify-end gap-3">
-          <button type="button" onClick={onCancel} className="rounded-full border border-[#dfe1da] px-5 py-3 text-sm font-bold">Cancel</button>
-          <button disabled={saving || group.members.length < 2} className="rounded-full bg-[#235c52] px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{saving ? "Saving…" : "Record payment"}</button>
+          <button type="button" onClick={onCancel} className="surface-panel rounded-full px-5 py-3 text-sm font-bold">Cancel</button>
+          <button disabled={saving || group.members.length < 2} className="accent-action rounded-full px-5 py-3 text-sm font-bold disabled:opacity-50">{saving ? "Saving…" : "Record payment"}</button>
         </div>
       </form>
     </div>

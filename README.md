@@ -10,6 +10,7 @@ Parrly is a group-expense tracking application for trips, roommates, couples, an
 - SQLAlchemy persistence models and Alembic migrations for groups, members, transactions, payers, and shares.
 - Repository functions for group creation, adding/renaming members, transaction create/edit/delete, and group balance reads.
 - A group dashboard with total spend, member net balances, suggested settlements, and a working “Mark as paid” action.
+- Per-group terracotta, forest, cobalt, or slate accents on neutral light/dark surfaces.
 - An expense form with single or multiple equal payers, selectable sharers, equal/exact/weighted splits, and a live remainder preview.
 - Multi-currency expenses with transaction-time manual exchange-rate snapshots and currency-aware entry/formatting.
 - An IndexedDB-backed offline queue for transaction creates, edits, and deletes, with automatic replay after reconnect and idempotent client-generated transaction IDs.
@@ -17,7 +18,7 @@ Parrly is a group-expense tracking application for trips, roommates, couples, an
 - Shareable invite links with a group preview and account-free guest joining.
 - FastAPI endpoints for group, member, transaction, split, and balance operations.
 
-Authentication and live exchange-rate lookup are still being built. Non-base-currency expenses require a manually entered rate, saved with the transaction so later rate changes do not alter historical balances. Transaction mutations made offline are stored in browser IndexedDB and replayed in order when connectivity returns; transaction IDs are client-generated UUIDs so retries do not duplicate expenses. The dashboard keeps a local snapshot for offline viewing. Group links are bearer links: anyone with an invite can view the group and join it as an unclaimed member.
+Authentication and live exchange-rate lookup are still being built. Groups choose one restrained accent (terracotta, forest, cobalt, or slate); the rest of the interface uses neutral surfaces and follows the operating system light/dark preference. Non-base-currency expenses require a manually entered rate, saved with the transaction so later rate changes do not alter historical balances. Transaction mutations made offline are stored in browser IndexedDB and replayed in order when connectivity returns; transaction IDs are client-generated UUIDs so retries do not duplicate expenses. The dashboard keeps a local snapshot for offline viewing. Group links are bearer links: anyone with an invite can view the group and join it as an unclaimed member.
 
 ## Project structure
 
@@ -106,7 +107,7 @@ Open the URL printed by `npm run dev` (usually `http://localhost:3000`; Next.js 
 
 The Alembic migrations create:
 
-- **Groups**, with a base currency and share token.
+- **Groups**, with a base currency, share token, and selected accent color.
 - **Members**, which may be linked to a claimed user or remain unclaimed when added manually, by invite, or through a group link.
 - **Transactions**, with type (`expense`, `transfer`, or `income`), amount in the transaction currency's minor units, currency, date, exchange-rate snapshot relative to the group base currency, a flag identifying manually overridden rates, and an optional unique client-generated UUID for idempotent retries.
 - **Transaction payers** and **transaction shares**, which support multiple payers and participants.

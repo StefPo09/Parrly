@@ -15,7 +15,9 @@ import {
 } from "@/lib/offlineQueue";
 import {
   formatMoney,
+  GROUP_ACCENTS,
   parrlyApi,
+  type ParrlyAccent,
   type ParrlyGroup,
   type ParrlyMember,
   type ParrlyTransaction,
@@ -25,6 +27,7 @@ export default function Home() {
   const [group, setGroup] = useState<ParrlyGroup | null>(null);
   const [groupName, setGroupName] = useState("");
   const [currency, setCurrency] = useState("USD");
+  const [accentColor, setAccentColor] = useState<ParrlyAccent>("forest");
   const [memberName, setMemberName] = useState("");
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
@@ -123,7 +126,7 @@ export default function Home() {
     setWorking(true);
     setError("");
     try {
-      const created = await parrlyApi.createGroup(groupName, currency);
+      const created = await parrlyApi.createGroup(groupName, currency, accentColor);
       window.localStorage.setItem("parrly.groupId", created.id);
       await refreshGroup(created.id);
       setGroupName("");
@@ -211,22 +214,22 @@ export default function Home() {
   }
 
   if (loading) {
-    return <main className="grid min-h-screen place-items-center text-sm font-semibold text-[#74776d]">Loading your group…</main>;
+    return <main className="app-shell grid place-items-center text-sm font-semibold text-[#74776d]">Loading your group…</main>;
   }
 
   return (
-    <main className="min-h-screen bg-[#f7f8f5] px-5 pb-12 text-[#171813] sm:px-8">
+    <main className="app-shell px-5 pb-12 sm:px-8" data-accent={group?.accent_color ?? accentColor}>
       <header className="mx-auto flex max-w-[1180px] items-center justify-between py-6">
         <Link className="flex items-center gap-2 text-xl font-black tracking-[-0.04em]" href="/">
-          <span className="grid h-8 w-8 place-items-center rounded-full bg-[#235c52] text-sm text-white">P</span>
+          <span className="accent-fill grid h-8 w-8 place-items-center rounded-full text-sm">P</span>
           parrly
         </Link>
         {group && (
           <div className="flex gap-2">
-            <button onClick={onShareGroup} className="rounded-full border border-[#dfe1da] bg-white px-4 py-2 text-sm font-bold">
+            <button onClick={onShareGroup} className="surface-panel rounded-full px-4 py-2 text-sm font-bold">
               {linkCopied ? "Invite link copied" : "Share group"}
             </button>
-            <button onClick={onSwitchGroup} className="rounded-full border border-[#dfe1da] bg-white px-4 py-2 text-sm font-bold">
+            <button onClick={onSwitchGroup} className="surface-panel rounded-full px-4 py-2 text-sm font-bold">
               Switch group
             </button>
           </div>
@@ -257,17 +260,39 @@ export default function Home() {
         {!group ? (
           <section className="mx-auto grid max-w-[920px] gap-10 py-12 md:grid-cols-[1.1fr_.9fr] md:items-center md:py-20">
             <div>
-              <span className="inline-flex rounded-full border border-[#dfe4da] bg-[#edf2e9] px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-[#3d665d]">Easy going, even in a group</span>
-              <h1 className="mt-5 text-6xl font-black leading-[0.9] tracking-[-0.06em] sm:text-7xl">Split the bill.<br /><span className="text-[#e66e50]">Not the mood.</span></h1>
+              <span className="accent-soft inline-flex rounded-full border border-[#dfe4da] px-3 py-1 text-xs font-bold uppercase tracking-[0.14em]">Easy going, even in a group</span>
+              <h1 className="mt-5 text-6xl font-black leading-[0.9] tracking-[-0.06em] sm:text-7xl">Split the bill.<br /><span className="accent-ink">Not the mood.</span></h1>
               <p className="mt-6 max-w-md text-lg leading-8 text-[#686b61]">Create a group to track shared expenses, see who owes what, and settle up without the awkwardness.</p>
             </div>
-            <form onSubmit={onCreateGroup} className="rounded-[26px] border border-[#e1e3dc] bg-white p-6 shadow-[0_18px_60px_rgba(47,55,43,.08)] sm:p-8">
+            <form onSubmit={onCreateGroup} className="surface-panel rounded-[26px] p-6 sm:p-8">
               <h2 className="text-xl font-black">Start a group</h2>
               <label htmlFor="group-name" className="mt-5 block text-sm font-bold">Group name</label>
               <input id="group-name" required maxLength={120} value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="e.g. Cabin weekend" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
               <label htmlFor="currency" className="mt-4 block text-sm font-bold">Base currency</label>
               <input id="currency" required minLength={3} maxLength={3} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} className="mt-2 w-24 rounded-xl border border-[#dfe1da] px-4 py-3 uppercase outline-none focus:border-[#235c52]" />
-              <button disabled={working} className="mt-6 w-full rounded-full bg-[#235c52] px-5 py-3.5 text-sm font-bold text-white disabled:opacity-60">{working ? "Creating…" : "Create your group"}</button>
+              <fieldset className="mt-5">
+                <legend className="text-sm font-bold">Group accent</legend>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  {GROUP_ACCENTS.map((accent) => (
+                    <label
+                      key={accent.id}
+                      className="accent-choice flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold"
+                      data-accent={accent.id}
+                    >
+                      <input
+                        type="radio"
+                        name="group-accent"
+                        value={accent.id}
+                        checked={accentColor === accent.id}
+                        onChange={() => setAccentColor(accent.id)}
+                      />
+                      <span className="accent-chip" aria-hidden="true" />
+                      {accent.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <button disabled={working} className="accent-action mt-6 w-full rounded-full px-5 py-3.5 text-sm font-bold disabled:opacity-60">{working ? "Creating…" : "Create your group"}</button>
             </form>
           </section>
         ) : (
@@ -278,7 +303,7 @@ export default function Home() {
                 <h1 className="mt-2 text-4xl font-black tracking-[-0.05em] sm:text-5xl">{group.name}</h1>
                 <p className="mt-2 text-sm font-semibold text-[#777a70]">{group.members.length} {group.members.length === 1 ? "member" : "members"} · {group.base_currency}</p>
               </div>
-              <div className="rounded-2xl border border-[#e1e3dc] bg-white px-5 py-4">
+              <div className="surface-panel rounded-2xl px-5 py-4">
                 <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#85887d]">Total spent</p>
                 <p className="money-amount mt-1 text-2xl font-black">{formatMoney(group.total_spent_minor, group.base_currency)}</p>
               </div>
@@ -290,31 +315,31 @@ export default function Home() {
                   setEditingTransaction(undefined);
                   setExpenseFormOpen(true);
                 }}
-                className="rounded-full bg-[#235c52] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                className="accent-action rounded-full px-5 py-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
               >
                 + Add expense
               </button>
             </div>
 
             <div className="mt-8 grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
-              <article className="rounded-[24px] border border-[#e1e3dc] bg-white p-5 sm:p-7">
+              <article className="surface-panel rounded-[24px] p-5 sm:p-7">
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="text-xl font-black">Member balances</h2>
                     <p className="mt-1 text-sm text-[#85887d]">Net position after expenses and payments</p>
                   </div>
-                  <span className="rounded-full bg-[#f3f4ef] px-3 py-1 text-xs font-bold text-[#777a70]">{group.members.length} people</span>
+                  <span className="surface-muted rounded-full px-3 py-1 text-xs font-bold text-[#777a70]">{group.members.length} people</span>
                 </div>
                 {group.members.length === 0 ? (
                   <p className="mt-6 rounded-xl bg-[#f7f8f5] p-4 text-sm text-[#777a70]">Add your group members to start tracking balances.</p>
                 ) : (
                   <div className="mt-5 divide-y divide-[#eff0eb]">
-                    {group.members.map((member: ParrlyMember, index) => {
+                    {group.members.map((member: ParrlyMember) => {
                       const balance = balances.get(member.id) ?? 0;
                       return (
                         <div key={member.id} className="flex items-center justify-between py-3">
                           <div className="flex items-center gap-3">
-                            <span className="grid h-9 w-9 place-items-center rounded-full text-xs font-black" style={{ backgroundColor: ["#efb4a2", "#a7c9d6", "#c9c1a5", "#c7b5d8"][index % 4] }}>{member.display_name.slice(0, 1).toUpperCase()}</span>
+                            <span className="accent-soft grid h-9 w-9 place-items-center rounded-full text-xs font-black">{member.display_name.slice(0, 1).toUpperCase()}</span>
                             <span className="text-sm font-bold">{member.display_name}</span>
                           </div>
                           <span className={`money-amount text-sm font-black ${balance > 0 ? "text-[#235c52]" : balance < 0 ? "text-[#d26348]" : "text-[#777a70]"}`}>
@@ -328,21 +353,21 @@ export default function Home() {
                 )}
               </article>
 
-              <article className="rounded-[24px] bg-[#235c52] p-5 text-white sm:p-7">
-                <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/65">The easy part</p>
+              <article className="surface-panel rounded-[24px] border-l-4 p-5 sm:p-7" style={{ borderLeftColor: "var(--accent)" }}>
+                <p className="accent-ink text-xs font-bold uppercase tracking-[0.14em]">The easy part</p>
                 <h2 className="mt-2 text-xl font-black">Suggested settlements</h2>
                 <p className="mt-1 text-sm text-white/70">A few transfers to make everyone even.</p>
                 {group.suggested_settlements.length === 0 ? (
-                  <p className="mt-6 rounded-xl bg-white/10 p-4 text-sm font-semibold">{group.members.length < 2 ? "Add at least two members to start settling expenses." : "Everyone is all settled up. Nice."}</p>
+                  <p className="surface-muted mt-6 rounded-xl p-4 text-sm font-semibold">{group.members.length < 2 ? "Add at least two members to start settling expenses." : "Everyone is all settled up. Nice."}</p>
                 ) : (
                   <div className="mt-5 space-y-3">
                     {group.suggested_settlements.map((settlement) => (
-                      <div key={`${settlement.from_member_id}-${settlement.to_member_id}`} className="rounded-2xl bg-white/10 p-4">
+                      <div key={`${settlement.from_member_id}-${settlement.to_member_id}`} className="surface-muted rounded-2xl p-4">
                         <div className="flex items-center justify-between gap-3">
-                          <p className="text-sm font-bold">{memberNames.get(settlement.from_member_id)} <span className="text-white/60">pays</span> {memberNames.get(settlement.to_member_id)}</p>
+                          <p className="text-sm font-bold">{memberNames.get(settlement.from_member_id)} <span className="text-muted">pays</span> {memberNames.get(settlement.to_member_id)}</p>
                           <p className="money-amount shrink-0 text-sm font-black">{formatMoney(settlement.amount_minor, group.base_currency)}</p>
                         </div>
-                        <button disabled={working} onClick={() => onRecordSettlement(settlement)} className="mt-3 rounded-full bg-white px-4 py-2 text-xs font-black text-[#235c52] disabled:opacity-60">
+                        <button disabled={working} onClick={() => onRecordSettlement(settlement)} className="accent-action mt-3 rounded-full px-4 py-2 text-xs font-black disabled:opacity-60">
                           Mark as paid
                         </button>
                       </div>
@@ -356,7 +381,7 @@ export default function Home() {
               <button
                 disabled={group.members.length < 2}
                 onClick={() => setSettlementFormOpen(true)}
-                className="rounded-full border border-[#dfe1da] bg-white px-5 py-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                className="surface-panel rounded-full px-5 py-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Record a payment
               </button>
@@ -371,12 +396,12 @@ export default function Home() {
               onDelete={onDeleteTransaction}
             />
 
-            <form onSubmit={onAddMember} className="mt-5 flex flex-wrap items-end gap-3 rounded-[22px] border border-[#e1e3dc] bg-white p-5">
+            <form onSubmit={onAddMember} className="surface-panel mt-5 flex flex-wrap items-end gap-3 rounded-[22px] p-5">
               <div className="min-w-[220px] flex-1">
                 <label htmlFor="member-name" className="text-sm font-bold">Add a member</label>
                 <input id="member-name" required maxLength={80} value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Their name" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
               </div>
-              <button disabled={working} className="rounded-full bg-[#235c52] px-5 py-3.5 text-sm font-bold text-white disabled:opacity-60">{working ? "Saving…" : "Add member"}</button>
+              <button disabled={working} className="accent-action rounded-full px-5 py-3.5 text-sm font-bold disabled:opacity-60">{working ? "Saving…" : "Add member"}</button>
             </form>
           </section>
         )}
