@@ -10,20 +10,26 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
 from ..domain.balances import simplify_debt
-from ..models import Group, Member, Transaction
+from ..models import ChecklistItem, Group, GroupNote, Member, Transaction
 from ..repositories import (
     RepositoryError,
     add_member,
     archive_group,
     clone_group,
     create_group,
+    create_checklist_item,
+    create_group_note,
     create_transaction,
     delete_transaction,
+    delete_checklist_item,
+    delete_group_note,
     edit_transaction,
     fetch_group_balances,
     fetch_group_total_spent,
     rename_member,
     update_group_settings,
+    update_checklist_item,
+    update_group_note,
 )
 
 router = APIRouter(prefix="/api")
@@ -42,6 +48,31 @@ class GroupSettingsWrite(BaseModel):
 
 class GroupClone(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class ChecklistItemCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    category: Literal["documents", "gear", "before_leaving", "other"] = "other"
+    assignee_id: str | None = None
+
+
+class ChecklistItemUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    category: Literal["documents", "gear", "before_leaving", "other"] | None = None
+    assignee_id: str | None = None
+    completed: bool | None = None
+
+
+class GroupNoteCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    body: str = Field(min_length=1, max_length=2000)
+    pinned: bool = True
+
+
+class GroupNoteUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    body: str | None = Field(default=None, min_length=1, max_length=2000)
+    pinned: bool | None = None
 
 
 class MemberCreate(BaseModel):
@@ -80,6 +111,28 @@ def _member_json(member: Member) -> dict:
         "display_name": member.display_name,
         "claimed": member.claimed_user_id is not None,
         "joined_via": member.joined_via,
+    }
+
+
+def _checklist_item_json(item, member_names: dict[str, str]) -> dict:
+    return {
+        "id": item.id,
+        "title": item.title,
+        "category": item.category,
+        "assignee_id": item.assignee_id,
+        "assignee_name": member_names.get(item.assignee_id) if item.assignee_id else None,
+        "completed": item.completed,
+        "created_at": item.created_at.isoformat(),
+    }
+
+
+def _group_note_json(note: GroupNote) -> dict:
+    return {
+        "id": note.id,
+        "title": note.title,
+        "body": note.body,
+        "pinned": note.pinned,
+        "created_at": note.created_at.isoformat(),
     }
 
 
@@ -136,6 +189,8 @@ def post_group(request: GroupCreate, session: Session = Depends(get_db)):
         "archived": group.archived,
         "share_token": group.share_token,
         "members": [],
+        "checklist_items": [],
+        "notes": [],
         "transactions": [],
         "balances": [],
         "suggested_settlements": [],
@@ -196,6 +251,17 @@ def get_group(group_id: str, session: Session = Depends(get_db)):
     except RepositoryError as error:
         _raise_repository_error(error)
     settlements = simplify_debt(balances)
+    checklist_items = session.scalars(
+        select(ChecklistItem)
+        .where(ChecklistItem.group_id == group_id)
+        .order_by(ChecklistItem.created_at, ChecklistItem.id)
+    ).all()
+    notes = session.scalars(
+        select(GroupNote)
+        .where(GroupNote.group_id == group_id)
+        .order_by(GroupNote.pinned.desc(), GroupNote.created_at, GroupNote.id)
+    ).all()
+    member_names = {member.id: member.display_name for member in members}
     return {
         "id": group.id,
         "name": group.name,
@@ -204,6 +270,8 @@ def get_group(group_id: str, session: Session = Depends(get_db)):
         "archived": group.archived,
         "share_token": group.share_token,
         "members": [_member_json(member) for member in members],
+        "checklist_items": [_checklist_item_json(item, member_names) for item in checklist_items],
+        "notes": [_group_note_json(note) for note in notes],
         "transactions": [_transaction_json(transaction) for transaction in transactions],
         "balances": [
             {"member_id": member.id, "balance_minor": balances[member.id]}
@@ -282,6 +350,131 @@ def post_member(
     except RepositoryError as error:
         _raise_repository_error(error)
     return _member_json(member)
+
+
+@router.post(
+    "/groups/{group_id}/checklist-items",
+    status_code=status.HTTP_201_CREATED,
+)
+def post_checklist_item(
+    group_id: str,
+    request: ChecklistItemCreate,
+    session: Session = Depends(get_db),
+):
+    try:
+        item = create_checklist_item(
+            session,
+            group_id,
+            request.title,
+            request.category,
+            request.assignee_id,
+        )
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    member_names = {
+        member.id: member.display_name
+        for member in session.scalars(select(Member).where(Member.group_id == group_id))
+    }
+    return _checklist_item_json(item, member_names)
+
+
+@router.patch("/groups/{group_id}/checklist-items/{item_id}")
+def patch_checklist_item(
+    group_id: str,
+    item_id: str,
+    request: ChecklistItemUpdate,
+    session: Session = Depends(get_db),
+):
+    try:
+        item = update_checklist_item(
+            session,
+            group_id,
+            item_id,
+            title=request.title,
+            category=request.category,
+            assignee_id=request.assignee_id,
+            completed=request.completed,
+            update_assignee="assignee_id" in request.model_fields_set,
+        )
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    member_names = {
+        member.id: member.display_name
+        for member in session.scalars(select(Member).where(Member.group_id == group_id))
+    }
+    return _checklist_item_json(item, member_names)
+
+
+@router.delete(
+    "/groups/{group_id}/checklist-items/{item_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_checklist_item(
+    group_id: str,
+    item_id: str,
+    session: Session = Depends(get_db),
+):
+    try:
+        delete_checklist_item(session, group_id, item_id)
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/groups/{group_id}/notes", status_code=status.HTTP_201_CREATED)
+def post_group_note(
+    group_id: str,
+    request: GroupNoteCreate,
+    session: Session = Depends(get_db),
+):
+    try:
+        note = create_group_note(
+            session,
+            group_id,
+            request.title,
+            request.body,
+            request.pinned,
+        )
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return _group_note_json(note)
+
+
+@router.patch("/groups/{group_id}/notes/{note_id}")
+def patch_group_note(
+    group_id: str,
+    note_id: str,
+    request: GroupNoteUpdate,
+    session: Session = Depends(get_db),
+):
+    try:
+        note = update_group_note(
+            session,
+            group_id,
+            note_id,
+            title=request.title,
+            body=request.body,
+            pinned=request.pinned,
+        )
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return _group_note_json(note)
+
+
+@router.delete(
+    "/groups/{group_id}/notes/{note_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_group_note(
+    group_id: str,
+    note_id: str,
+    session: Session = Depends(get_db),
+):
+    try:
+        delete_group_note(session, group_id, note_id)
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/groups/{group_id}/members/{member_id}")

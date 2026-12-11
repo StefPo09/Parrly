@@ -10,7 +10,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from ..models import Group, Member, Transaction, TransactionPayer, TransactionShare
+from ..models import ChecklistItem, Group, GroupNote, Member, Transaction, TransactionPayer, TransactionShare
 from ..models.entities import utc_now
 
 
@@ -273,6 +273,163 @@ def clone_group(
         )
         session.flush()
     return clone
+
+
+def create_checklist_item(
+    session: Session,
+    group_id: str,
+    title: str,
+    category: str = "other",
+    assignee_id: str | None = None,
+) -> ChecklistItem:
+    title = _required_text(title, "Checklist item", 120)
+    if category not in {"documents", "gear", "before_leaving", "other"}:
+        raise RepositoryError("Checklist category must be documents, gear, before_leaving, or other")
+    with _atomic(session):
+        group = _require_group(session, group_id)
+        _require_active_group(group)
+        if assignee_id is not None:
+            _require_members(session, group_id, {assignee_id})
+        item = ChecklistItem(
+            group_id=group_id,
+            title=title,
+            category=category,
+            assignee_id=assignee_id,
+        )
+        session.add(item)
+        session.flush()
+    return item
+
+
+def update_checklist_item(
+    session: Session,
+    group_id: str,
+    item_id: str,
+    *,
+    title: str | None = None,
+    category: str | None = None,
+    assignee_id: str | None = None,
+    completed: bool | None = None,
+    update_assignee: bool = False,
+) -> ChecklistItem:
+    if title is None and category is None and completed is None and not update_assignee:
+        raise RepositoryError("At least one checklist item field must be provided")
+    normalized_title = _required_text(title, "Checklist item", 120) if title is not None else None
+    if category is not None and category not in {"documents", "gear", "before_leaving", "other"}:
+        raise RepositoryError("Checklist category must be documents, gear, before_leaving, or other")
+    if completed is not None and not isinstance(completed, bool):
+        raise RepositoryError("Checklist completion state must be boolean")
+    with _atomic(session):
+        group = _require_group(session, group_id)
+        _require_active_group(group)
+        item = session.scalar(
+            select(ChecklistItem).where(
+                ChecklistItem.group_id == group_id,
+                ChecklistItem.id == item_id,
+            )
+        )
+        if item is None:
+            raise RepositoryError(f"Checklist item not found: {item_id}")
+        if update_assignee and assignee_id is not None:
+            _require_members(session, group_id, {assignee_id})
+        if normalized_title is not None:
+            item.title = normalized_title
+        if category is not None:
+            item.category = category
+        if update_assignee:
+            item.assignee_id = assignee_id
+        if completed is not None:
+            item.completed = completed
+        session.flush()
+    return item
+
+
+def delete_checklist_item(session: Session, group_id: str, item_id: str) -> None:
+    with _atomic(session):
+        group = _require_group(session, group_id)
+        _require_active_group(group)
+        item = session.scalar(
+            select(ChecklistItem).where(
+                ChecklistItem.group_id == group_id,
+                ChecklistItem.id == item_id,
+            )
+        )
+        if item is None:
+            raise RepositoryError(f"Checklist item not found: {item_id}")
+        session.delete(item)
+        session.flush()
+
+
+def create_group_note(
+    session: Session,
+    group_id: str,
+    title: str,
+    body: str,
+    pinned: bool = True,
+) -> GroupNote:
+    title = _required_text(title, "Note title", 120)
+    body = _required_text(body, "Note", 2000)
+    if not isinstance(pinned, bool):
+        raise RepositoryError("Note pinned state must be boolean")
+    with _atomic(session):
+        group = _require_group(session, group_id)
+        _require_active_group(group)
+        note = GroupNote(group_id=group_id, title=title, body=body, pinned=pinned)
+        session.add(note)
+        session.flush()
+    return note
+
+
+def update_group_note(
+    session: Session,
+    group_id: str,
+    note_id: str,
+    *,
+    title: str | None = None,
+    body: str | None = None,
+    pinned: bool | None = None,
+) -> GroupNote:
+    if title is None and body is None and pinned is None:
+        raise RepositoryError("At least one note field must be provided")
+    normalized_title = _required_text(title, "Note title", 120) if title is not None else None
+    normalized_body = _required_text(body, "Note", 2000) if body is not None else None
+    if pinned is not None and not isinstance(pinned, bool):
+        raise RepositoryError("Note pinned state must be boolean")
+    with _atomic(session):
+        group = _require_group(session, group_id)
+        _require_active_group(group)
+        note = session.scalar(
+            select(GroupNote).where(
+                GroupNote.group_id == group_id,
+                GroupNote.id == note_id,
+            )
+        )
+        if note is None:
+            raise RepositoryError(f"Group note not found: {note_id}")
+        if normalized_title is not None:
+            note.title = normalized_title
+        if normalized_body is not None:
+            note.body = normalized_body
+        if pinned is not None:
+            note.pinned = pinned
+        session.flush()
+    return note
+
+
+def delete_group_note(session: Session, group_id: str, note_id: str) -> None:
+    with _atomic(session):
+        group = _require_group(session, group_id)
+        _require_active_group(group)
+        note = session.scalar(
+            select(GroupNote).where(
+                GroupNote.group_id == group_id,
+                GroupNote.id == note_id,
+            )
+        )
+        if note is None:
+            raise RepositoryError(f"Group note not found: {note_id}")
+        session.delete(note)
+        session.flush()
 
 
 def add_member(

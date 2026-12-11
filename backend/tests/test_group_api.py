@@ -226,6 +226,91 @@ def test_transaction_category_is_saved_and_editable(client: TestClient):
     assert rejected.status_code == 422
 
 
+def test_group_checklist_create_assign_complete_and_delete(client: TestClient):
+    group = client.post("/api/groups", json={"name": "Packing list"}).json()
+    members = [
+        client.post(
+            f"/api/groups/{group['id']}/members",
+            json={"display_name": name},
+        ).json()
+        for name in ("Alex", "Blair")
+    ]
+    created = client.post(
+        f"/api/groups/{group['id']}/checklist-items",
+        json={
+            "title": "Confirm train tickets",
+            "category": "documents",
+            "assignee_id": members[0]["id"],
+        },
+    )
+    assert created.status_code == 201
+    item = created.json()
+    assert item["assignee_name"] == "Alex"
+    assert item["completed"] is False
+    loaded_item = client.get(f"/api/groups/{group['id']}").json()["checklist_items"][0]
+    assert {key: value for key, value in loaded_item.items() if key != "created_at"} == {
+        key: value for key, value in item.items() if key != "created_at"
+    }
+
+    updated = client.patch(
+        f"/api/groups/{group['id']}/checklist-items/{item['id']}",
+        json={"completed": True, "assignee_id": members[1]["id"]},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["completed"] is True
+    assert updated.json()["assignee_name"] == "Blair"
+
+    cleared = client.patch(
+        f"/api/groups/{group['id']}/checklist-items/{item['id']}",
+        json={"assignee_id": None},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["assignee_id"] is None
+
+    foreign_group = client.post("/api/groups", json={"name": "Other"}).json()
+    foreign_member = client.post(
+        f"/api/groups/{foreign_group['id']}/members",
+        json={"display_name": "Guest"},
+    ).json()
+    rejected = client.post(
+        f"/api/groups/{group['id']}/checklist-items",
+        json={"title": "Invalid assignee", "assignee_id": foreign_member["id"]},
+    )
+    assert rejected.status_code == 422
+
+    assert client.delete(
+        f"/api/groups/{group['id']}/checklist-items/{item['id']}",
+    ).status_code == 204
+    assert client.get(f"/api/groups/{group['id']}").json()["checklist_items"] == []
+
+
+def test_group_notes_create_pin_edit_delete(client: TestClient):
+    group = client.post("/api/groups", json={"name": "Trip notes"}).json()
+    created = client.post(
+        f"/api/groups/{group['id']}/notes",
+        json={"title": "Check-in", "body": "Key is in the lockbox · code 4931"},
+    )
+    assert created.status_code == 201
+    note = created.json()
+    assert note["pinned"] is True
+    assert client.get(f"/api/groups/{group['id']}").json()["notes"][0]["id"] == note["id"]
+
+    updated = client.patch(
+        f"/api/groups/{group['id']}/notes/{note['id']}",
+        json={"body": "Use side entrance · code 4931", "pinned": False},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["body"] == "Use side entrance · code 4931"
+    assert updated.json()["pinned"] is False
+
+    empty_patch = client.patch(f"/api/groups/{group['id']}/notes/{note['id']}", json={})
+    assert empty_patch.status_code == 422
+    assert client.delete(
+        f"/api/groups/{group['id']}/notes/{note['id']}",
+    ).status_code == 204
+    assert client.get(f"/api/groups/{group['id']}").json()["notes"] == []
+
+
 def test_group_transaction_endpoint_rejects_bad_allocation_total(client: TestClient):
     group = client.post("/api/groups", json={"name": "Trip"}).json()
     member = client.post(

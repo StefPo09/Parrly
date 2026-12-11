@@ -248,3 +248,46 @@ class TransactionShare(Base):
         back_populates="shares", overlaps="shares"
     )
     member: Mapped[Member] = relationship(back_populates="shares", overlaps="shares,transaction")
+
+
+class ChecklistItem(Base):
+    __tablename__ = "checklist_items"
+    __table_args__ = (
+        CheckConstraint(
+            "category IN ('documents', 'gear', 'before_leaving', 'other')",
+            name="ck_checklist_items_category",
+        ),
+        Index("ix_checklist_items_group_order", "group_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    group_id: Mapped[str] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    category: Mapped[str] = mapped_column(String(24), nullable=False, default="other")
+    assignee_id: Mapped[str | None] = mapped_column(
+        ForeignKey("members.id", ondelete="SET NULL"), nullable=True
+    )
+    completed: Mapped[bool] = mapped_column(nullable=False, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class GroupNote(Base):
+    __tablename__ = "group_notes"
+    __table_args__ = (
+        Index("ix_group_notes_group_pinned", "group_id", "pinned"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    group_id: Mapped[str] = mapped_column(
+        ForeignKey("groups.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    body: Mapped[str] = mapped_column(String(2000), nullable=False)
+    pinned: Mapped[bool] = mapped_column(nullable=False, default=False, server_default=false())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
