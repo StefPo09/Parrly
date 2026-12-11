@@ -121,6 +121,111 @@ def test_group_accent_is_persisted_and_returned_in_dashboard_and_invite(client: 
     assert invalid.status_code == 422
 
 
+def test_group_hub_settings_clone_and_archive_flow(client: TestClient):
+    created = client.post(
+        "/api/groups",
+        json={"name": "Original trip", "base_currency": "EUR", "accent_color": "cobalt"},
+    ).json()
+    group_id = created["id"]
+    for name in ("Alex", "Blair"):
+        assert client.post(
+            f"/api/groups/{group_id}/members",
+            json={"display_name": name},
+        ).status_code == 201
+
+    updated = client.patch(
+        f"/api/groups/{group_id}",
+        json={"base_currency": "GBP", "accent_color": "forest"},
+    )
+    assert updated.status_code == 200
+    assert updated.json() == {
+        "id": group_id,
+        "base_currency": "GBP",
+        "accent_color": "forest",
+        "archived": False,
+    }
+
+    clone_response = client.post(f"/api/groups/{group_id}/clone", json={})
+    assert clone_response.status_code == 201
+    clone = clone_response.json()
+    assert clone["name"] == "Original trip (new trip)"
+    assert clone["base_currency"] == "GBP"
+    assert clone["accent_color"] == "forest"
+    assert len(clone["members"]) == 2
+    assert clone["transactions"] == []
+
+    archived = client.post(f"/api/groups/{group_id}/archive")
+    assert archived.status_code == 200
+    assert archived.json()["archived"] is True
+    assert client.get(f"/api/groups/{group_id}").json()["archived"] is True
+    rejected_member = client.post(
+        f"/api/groups/{group_id}/members",
+        json={"display_name": "Casey"},
+    )
+    assert rejected_member.status_code == 409
+    assert "archived" in rejected_member.json()["detail"].lower()
+
+
+def test_group_base_currency_cannot_change_after_transaction(client: TestClient):
+    group = client.post("/api/groups", json={"name": "Currency lock"}).json()
+    member = client.post(
+        f"/api/groups/{group['id']}/members",
+        json={"display_name": "Alex"},
+    ).json()
+    transaction = client.post(
+        f"/api/groups/{group['id']}/transactions",
+        json={
+            "transaction_type": "expense",
+            "description": "First charge",
+            "amount_minor": 100,
+            "currency": "USD",
+            "payer_allocations": {member["id"]: 100},
+            "share_allocations": {member["id"]: 100},
+        },
+    )
+    assert transaction.status_code == 201
+
+    response = client.patch(
+        f"/api/groups/{group['id']}",
+        json={"base_currency": "EUR"},
+    )
+    assert response.status_code == 409
+    assert "cannot change" in response.json()["detail"].lower()
+    assert client.get(f"/api/groups/{group['id']}").json()["base_currency"] == "USD"
+
+
+def test_transaction_category_is_saved_and_editable(client: TestClient):
+    group = client.post("/api/groups", json={"name": "Food weekend"}).json()
+    member = client.post(
+        f"/api/groups/{group['id']}/members",
+        json={"display_name": "Alex"},
+    ).json()
+    payload = {
+        "transaction_type": "expense",
+        "description": "Dinner",
+        "category": "food",
+        "amount_minor": 2400,
+        "currency": "USD",
+        "payer_allocations": {member["id"]: 2400},
+        "share_allocations": {member["id"]: 2400},
+    }
+    created = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+    assert created.status_code == 201
+    assert created.json()["category"] == "food"
+
+    payload["category"] = "groceries"
+    edited = client.put(
+        f"/api/groups/{group['id']}/transactions/{created.json()['id']}",
+        json=payload,
+    )
+    assert edited.status_code == 200
+    assert edited.json()["category"] == "groceries"
+
+    payload["category"] = "unlisted"
+    rejected = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+    assert rejected.status_code == 422
+
+
 def test_group_transaction_endpoint_rejects_bad_allocation_total(client: TestClient):
     group = client.post("/api/groups", json={"name": "Trip"}).json()
     member = client.post(

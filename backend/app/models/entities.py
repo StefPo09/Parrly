@@ -49,6 +49,9 @@ class Group(Base):
     accent_color: Mapped[str] = mapped_column(
         String(12), nullable=False, default="forest", server_default="'forest'"
     )
+    archived: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default=false()
+    )
     share_token: Mapped[str] = mapped_column(
         String(64), nullable=False, unique=True, default=lambda: token_urlsafe(32)
     )
@@ -127,6 +130,11 @@ class Transaction(Base):
             "exchange_rate_override IN (0, 1)",
             name="ck_transactions_exchange_rate_override",
         ),
+        CheckConstraint(
+            "category IN ('food', 'transport', 'lodging', 'activities', "
+            "'groceries', 'shopping', 'bills', 'other', 'settlement')",
+            name="ck_transactions_category",
+        ),
         UniqueConstraint("id", "group_id", name="uq_transactions_id_group_id"),
         UniqueConstraint("group_id", "client_id", name="uq_transactions_group_client_id"),
         Index("ix_transactions_group_date", "group_id", "occurred_at"),
@@ -138,6 +146,9 @@ class Transaction(Base):
     )
     transaction_type: Mapped[str] = mapped_column(String(10), nullable=False)
     description: Mapped[str] = mapped_column(String(160), nullable=False)
+    category: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="other", server_default="'other'"
+    )
     # Monetary values are stored in the currency's minor unit (e.g. cents).
     amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)

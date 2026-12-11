@@ -11,6 +11,16 @@ export interface ParrlyMember {
 }
 
 export type ParrlyAccent = "terracotta" | "forest" | "cobalt" | "slate";
+export type ParrlyCategory =
+  | "food"
+  | "transport"
+  | "lodging"
+  | "activities"
+  | "groceries"
+  | "shopping"
+  | "bills"
+  | "other"
+  | "settlement";
 
 export const GROUP_ACCENTS: { id: ParrlyAccent; label: string }[] = [
   { id: "terracotta", label: "Terracotta" },
@@ -23,6 +33,7 @@ export interface ParrlyTransaction {
   id: string;
   transaction_type: "expense" | "transfer" | "income";
   description: string;
+  category: ParrlyCategory;
   amount_minor: number;
   currency: string;
   exchange_rate_snapshot: string;
@@ -49,6 +60,7 @@ export interface ParrlyGroup {
   name: string;
   base_currency: string;
   accent_color: ParrlyAccent;
+  archived: boolean;
   share_token: string;
   members: ParrlyMember[];
   transactions: ParrlyTransaction[];
@@ -122,6 +134,23 @@ export const parrlyApi = {
         accent_color: accentColor,
       }),
     }),
+  updateGroupSettings: (
+    groupId: string,
+    settings: { base_currency?: string; accent_color?: ParrlyAccent },
+  ) =>
+    request<Pick<ParrlyGroup, "id" | "base_currency" | "accent_color" | "archived">>(
+      `/api/groups/${groupId}`,
+      { method: "PATCH", body: JSON.stringify(settings) },
+    ),
+  archiveGroup: (groupId: string) =>
+    request<{ id: string; archived: boolean }>(`/api/groups/${groupId}/archive`, {
+      method: "POST",
+    }),
+  cloneGroup: (groupId: string, name?: string) =>
+    request<ParrlyGroup>(`/api/groups/${groupId}/clone`, {
+      method: "POST",
+      body: JSON.stringify(name ? { name } : {}),
+    }),
   addMember: (groupId: string, displayName: string) =>
     request<ParrlyMember>(`/api/groups/${groupId}/members`, {
       method: "POST",
@@ -132,6 +161,7 @@ export const parrlyApi = {
     transaction: {
       transaction_type: ParrlyTransaction["transaction_type"];
       description: string;
+      category?: ParrlyCategory;
       amount_minor: number;
       currency: string;
       exchange_rate_snapshot: string;
@@ -150,6 +180,7 @@ export const parrlyApi = {
     transaction: {
       transaction_type: ParrlyTransaction["transaction_type"];
       description: string;
+      category?: ParrlyCategory;
       amount_minor: number;
       currency: string;
       exchange_rate_snapshot: string;

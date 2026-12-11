@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import {
+  currencyFractionDigits,
   formatMoney,
   parseMoneyToMinorUnits,
   parrlyApi,
@@ -12,15 +13,29 @@ import { OfflineQueuedError } from "@/lib/offlineQueue";
 
 type SettlementFormProps = {
   group: ParrlyGroup;
+  initialPayment?: {
+    fromMemberId: string;
+    toMemberId: string;
+    amountMinor: number;
+  };
   onCancel: () => void;
   onSaved: () => Promise<void>;
 };
 
-export function SettlementForm({ group, onCancel, onSaved }: SettlementFormProps) {
-  const [fromMemberId, setFromMemberId] = useState(group.members[0]?.id ?? "");
-  const [toMemberId, setToMemberId] = useState(group.members[1]?.id ?? "");
-  const [amount, setAmount] = useState("");
-  const [description, setDescription] = useState("Payment");
+function amountInputFromMinor(amountMinor: number, currency: string): string {
+  const digits = currencyFractionDigits(currency);
+  const factor = 10 ** digits;
+  const whole = Math.floor(amountMinor / factor);
+  if (digits === 0) return String(whole);
+  const fraction = String(amountMinor % factor).padStart(digits, "0");
+  return `${whole}.${fraction}`;
+}
+
+export function SettlementForm({ group, initialPayment, onCancel, onSaved }: SettlementFormProps) {
+  const [fromMemberId, setFromMemberId] = useState(initialPayment?.fromMemberId ?? group.members[0]?.id ?? "");
+  const [toMemberId, setToMemberId] = useState(initialPayment?.toMemberId ?? group.members[1]?.id ?? "");
+  const [amount, setAmount] = useState(initialPayment ? amountInputFromMinor(initialPayment.amountMinor, group.base_currency) : "");
+  const [description, setDescription] = useState(initialPayment ? "Suggested settlement" : "Payment");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -42,6 +57,7 @@ export function SettlementForm({ group, onCancel, onSaved }: SettlementFormProps
       await parrlyApi.createTransaction(group.id, {
         transaction_type: "transfer",
         description,
+        category: "settlement",
         amount_minor: amountMinor,
         currency: group.base_currency,
         exchange_rate_snapshot: "1",
@@ -65,7 +81,20 @@ export function SettlementForm({ group, onCancel, onSaved }: SettlementFormProps
     <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17201dcc] p-4">
       <form onSubmit={submit} className="surface-panel my-auto w-full max-w-[480px] rounded-[26px] p-6 sm:p-7">
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#85887d]">Settlement</p>
-        <h2 className="mt-1 text-2xl font-black tracking-[-0.04em]">Record a payment</h2>
+        <h2 className="mt-1 text-2xl font-black tracking-[-0.04em]">
+          {initialPayment ? "Confirm suggested settlement" : "Record a payment"}
+        </h2>
+        {initialPayment && (
+          <p className="mt-2 text-sm text-[#777a70]">
+            {group.members.find((member) => member.id === initialPayment.fromMemberId)?.display_name}
+            {" pays "}
+            {group.members.find((member) => member.id === initialPayment.toMemberId)?.display_name}
+            {" · "}
+            <span className="money-amount font-bold">
+              {formatMoney(initialPayment.amountMinor, group.base_currency)}
+            </span>
+          </p>
+        )}
         {error && <p role="alert" className="mt-4 rounded-xl bg-[#fff0ec] px-4 py-3 text-sm font-semibold text-[#9b422e]">{error}</p>}
 
         <label htmlFor="payment-from" className="mt-5 block text-sm font-bold">Who paid?</label>

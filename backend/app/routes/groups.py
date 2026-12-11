@@ -14,6 +14,8 @@ from ..models import Group, Member, Transaction
 from ..repositories import (
     RepositoryError,
     add_member,
+    archive_group,
+    clone_group,
     create_group,
     create_transaction,
     delete_transaction,
@@ -21,6 +23,7 @@ from ..repositories import (
     fetch_group_balances,
     fetch_group_total_spent,
     rename_member,
+    update_group_settings,
 )
 
 router = APIRouter(prefix="/api")
@@ -30,6 +33,15 @@ class GroupCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     base_currency: str = Field(default="USD", min_length=3, max_length=3)
     accent_color: Literal["terracotta", "forest", "cobalt", "slate"] = "forest"
+
+
+class GroupSettingsWrite(BaseModel):
+    base_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    accent_color: Literal["terracotta", "forest", "cobalt", "slate"] | None = None
+
+
+class GroupClone(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class MemberCreate(BaseModel):
@@ -48,6 +60,10 @@ class InviteJoin(BaseModel):
 class TransactionWrite(BaseModel):
     transaction_type: Literal["expense", "transfer", "income"] = "expense"
     description: str = Field(min_length=1, max_length=160)
+    category: Literal[
+        "food", "transport", "lodging", "activities", "groceries",
+        "shopping", "bills", "other", "settlement",
+    ] = "other"
     amount_minor: int = Field(gt=0)
     currency: str = Field(min_length=3, max_length=3)
     exchange_rate_snapshot: Decimal = Field(default=Decimal("1"), gt=0)
@@ -72,6 +88,7 @@ def _transaction_json(transaction: Transaction) -> dict:
         "id": transaction.id,
         "transaction_type": transaction.transaction_type,
         "description": transaction.description,
+        "category": transaction.category,
         "amount_minor": transaction.amount_minor,
         "currency": transaction.currency,
         "exchange_rate_snapshot": str(transaction.exchange_rate_snapshot),
@@ -91,7 +108,12 @@ def _transaction_json(transaction: Transaction) -> dict:
 
 
 def _raise_repository_error(error: RepositoryError) -> None:
-    code = 404 if "not found" in str(error).lower() else 422
+    message = str(error).lower()
+    code = (
+        404 if "not found" in message
+        else 409 if "cannot change" in message or "archived" in message
+        else 422
+    )
     raise HTTPException(status_code=code, detail=str(error)) from error
 
 
@@ -111,6 +133,7 @@ def post_group(request: GroupCreate, session: Session = Depends(get_db)):
         "name": group.name,
         "base_currency": group.base_currency,
         "accent_color": group.accent_color,
+        "archived": group.archived,
         "share_token": group.share_token,
         "members": [],
         "transactions": [],
@@ -178,6 +201,7 @@ def get_group(group_id: str, session: Session = Depends(get_db)):
         "name": group.name,
         "base_currency": group.base_currency,
         "accent_color": group.accent_color,
+        "archived": group.archived,
         "share_token": group.share_token,
         "members": [_member_json(member) for member in members],
         "transactions": [_transaction_json(transaction) for transaction in transactions],
@@ -195,6 +219,51 @@ def get_group(group_id: str, session: Session = Depends(get_db)):
         ],
         "total_spent_minor": total_spent,
     }
+
+
+@router.patch("/groups/{group_id}")
+def patch_group(
+    group_id: str,
+    request: GroupSettingsWrite,
+    session: Session = Depends(get_db),
+):
+    try:
+        group = update_group_settings(
+            session,
+            group_id,
+            base_currency=request.base_currency,
+            accent_color=request.accent_color,
+        )
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return {
+        "id": group.id,
+        "base_currency": group.base_currency,
+        "accent_color": group.accent_color,
+        "archived": group.archived,
+    }
+
+
+@router.post("/groups/{group_id}/archive")
+def post_archive_group(group_id: str, session: Session = Depends(get_db)):
+    try:
+        group = archive_group(session, group_id)
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return {"id": group.id, "archived": group.archived}
+
+
+@router.post("/groups/{group_id}/clone", status_code=status.HTTP_201_CREATED)
+def post_clone_group(
+    group_id: str,
+    request: GroupClone,
+    session: Session = Depends(get_db),
+):
+    try:
+        clone = clone_group(session, group_id, request.name)
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return get_group(clone.id, session)
 
 
 @router.post("/groups/{group_id}/members", status_code=status.HTTP_201_CREATED)
@@ -241,6 +310,7 @@ def post_transaction(
             group_id,
             transaction_type=request.transaction_type,
             description=request.description,
+            category=request.category,
             amount_minor=request.amount_minor,
             currency=request.currency,
             exchange_rate_snapshot=request.exchange_rate_snapshot,
@@ -274,6 +344,7 @@ def put_transaction(
             transaction_id,
             transaction_type=request.transaction_type,
             description=request.description,
+            category=request.category,
             amount_minor=request.amount_minor,
             currency=request.currency,
             exchange_rate_snapshot=request.exchange_rate_snapshot,
