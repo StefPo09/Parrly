@@ -8,6 +8,9 @@ import { ExpenseForm } from "@/components/ExpenseForm";
 import { ActivityFeed } from "@/components/ActivityFeed";
 import { GroupInsights } from "@/components/GroupInsights";
 import { SettlementForm } from "@/components/SettlementForm";
+import { ChecklistBoard } from "@/components/ChecklistBoard";
+import { GroupNotesBoard } from "@/components/GroupNotesBoard";
+import { downloadTransactionsCsv } from "@/lib/csvExport";
 import {
   OfflineQueuedError,
   getOfflineSyncState,
@@ -27,6 +30,7 @@ import {
 } from "@/lib/parrly";
 
 export default function Home() {
+  const [groupTab, setGroupTab] = useState<"expenses" | "balances" | "logistics">("expenses");
   const [group, setGroup] = useState<ParrlyGroup | null>(null);
   const [groupName, setGroupName] = useState("");
   const [currency, setCurrency] = useState("USD");
@@ -134,6 +138,7 @@ export default function Home() {
       const created = await parrlyApi.createGroup(groupName, currency, accentColor);
       window.localStorage.setItem("parrly.groupId", created.id);
       await refreshGroup(created.id);
+      setGroupTab("expenses");
       setGroupName("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create the group.");
@@ -192,6 +197,7 @@ export default function Home() {
   function onSwitchGroup() {
     window.localStorage.removeItem("parrly.groupId");
     setGroup(null);
+    setGroupTab("expenses");
     setError("");
   }
 
@@ -249,6 +255,7 @@ export default function Home() {
       const clone = await parrlyApi.cloneGroup(group.id);
       window.localStorage.setItem("parrly.groupId", clone.id);
       await refreshGroup(clone.id);
+      setGroupTab("expenses");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create a new trip.");
     } finally {
@@ -386,6 +393,21 @@ export default function Home() {
             </div>}
             {group.archived && <p className="surface-muted mt-5 rounded-xl px-4 py-3 text-sm font-semibold text-[#65685f]">This group is archived. Balances and activity remain available, but changes are disabled.</p>}
 
+            <nav aria-label="Group sections" className="surface-panel mt-7 flex gap-1 overflow-x-auto rounded-full p-1">
+              {(["expenses", "balances", "logistics"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  aria-current={groupTab === tab ? "page" : undefined}
+                  onClick={() => setGroupTab(tab)}
+                  className={`shrink-0 rounded-full px-5 py-2.5 text-sm font-bold capitalize ${groupTab === tab ? "accent-action" : "text-[#686b61] hover:bg-[#f4f4f2]"}`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </nav>
+
+            {groupTab === "balances" && <>
             <div className="mt-8 grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
               <article className="surface-panel rounded-[24px] p-5 sm:p-7">
                 <div className="flex items-center justify-between">
@@ -461,6 +483,9 @@ export default function Home() {
                 Record a payment
               </button>
             </div>
+            </>}
+
+            {groupTab === "expenses" && <>
             <GroupInsights group={group} />
             <ActivityFeed
               group={group}
@@ -472,15 +497,67 @@ export default function Home() {
               }}
               onDelete={onDeleteTransaction}
             />
+            </>}
 
-            {!group.archived && <form onSubmit={onAddMember} className="surface-panel mt-5 flex flex-wrap items-end gap-3 rounded-[22px] p-5">
-              <div className="min-w-[220px] flex-1">
-                <label htmlFor="member-name" className="text-sm font-bold">Add a member</label>
-                <input id="member-name" required maxLength={80} value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Their name" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
+            {groupTab === "logistics" && (
+              <div className="mt-6 space-y-5">
+                <ChecklistBoard
+                  group={group}
+                  readOnly={group.archived}
+                  onChanged={() => refreshGroup(group.id)}
+                  onError={setError}
+                />
+                <GroupNotesBoard
+                  group={group}
+                  readOnly={group.archived}
+                  onChanged={() => refreshGroup(group.id)}
+                  onError={setError}
+                />
+                <section className="surface-panel rounded-[24px] p-5 sm:p-7">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                      <p className="accent-ink text-xs font-bold uppercase tracking-[0.14em]">People & access</p>
+                      <h2 className="mt-1 text-2xl font-black">Group members</h2>
+                      <p className="mt-1 max-w-2xl text-sm leading-6 text-[#777a70]">
+                        Members who joined by link share access to this group. Parrly does not currently enforce per-member read or edit roles.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!group.transactions.length}
+                      onClick={() => downloadTransactionsCsv(group)}
+                      className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-50"
+                    >
+                      Export CSV
+                    </button>
+                  </div>
+                  {group.members.length === 0 ? (
+                    <p className="surface-muted mt-5 rounded-xl p-4 text-sm text-[#777a70]">No members yet. Add people or share the group invite link.</p>
+                  ) : (
+                    <ul className="mt-4 divide-y divide-[#eff0eb]">
+                      {group.members.map((member) => (
+                        <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                          <span className="text-sm font-bold">{member.display_name}</span>
+                          <span className="surface-muted rounded-full px-3 py-1 text-xs font-semibold text-[#686b61]">
+                            {member.claimed ? "Claimed account" : member.joined_via === "link" ? "Joined by link" : member.joined_via === "invite" ? "Invited" : "Added manually"}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {!group.archived && (
+                    <form onSubmit={onAddMember} className="mt-4 flex flex-wrap items-end gap-3 border-t border-[#eff0eb] pt-4">
+                      <div className="min-w-[220px] flex-1">
+                        <label htmlFor="member-name" className="text-sm font-bold">Add a member</label>
+                        <input id="member-name" required maxLength={80} value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Their name" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]" />
+                      </div>
+                      <button disabled={working} className="accent-action rounded-full px-5 py-3.5 text-sm font-bold disabled:opacity-60">{working ? "Saving…" : "Add member"}</button>
+                    </form>
+                  )}
+                </section>
               </div>
-              <button disabled={working || group.archived} className="accent-action rounded-full px-5 py-3.5 text-sm font-bold disabled:opacity-60">{working ? "Saving…" : "Add member"}</button>
-            </form>
-            }
+            )}
+
           </section>
         )}
       </div>

@@ -41,6 +41,8 @@ function fixture(): ParrlyGroup {
       { id: "member-a", display_name: "Alex", claimed: false, joined_via: "manual" },
       { id: "member-b", display_name: "Blair", claimed: false, joined_via: "manual" },
     ],
+    checklist_items: [],
+    notes: [],
     transactions: [
       transaction({ id: "expense-1", exchange_rate_snapshot: "0.9" }),
       transaction({

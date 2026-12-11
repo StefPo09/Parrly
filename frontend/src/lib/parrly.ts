@@ -10,6 +10,26 @@ export interface ParrlyMember {
   joined_via: "manual" | "invite" | "link";
 }
 
+export type ParrlyChecklistCategory = "documents" | "gear" | "before_leaving" | "other";
+
+export interface ParrlyChecklistItem {
+  id: string;
+  title: string;
+  category: ParrlyChecklistCategory;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  completed: boolean;
+  created_at: string;
+}
+
+export interface ParrlyGroupNote {
+  id: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  created_at: string;
+}
+
 export type ParrlyAccent = "terracotta" | "forest" | "cobalt" | "slate";
 export type ParrlyCategory =
   | "food"
@@ -63,6 +83,8 @@ export interface ParrlyGroup {
   archived: boolean;
   share_token: string;
   members: ParrlyMember[];
+  checklist_items: ParrlyChecklistItem[];
+  notes: ParrlyGroupNote[];
   transactions: ParrlyTransaction[];
   balances: ParrlyBalance[];
   suggested_settlements: ParrlySettlement[];
@@ -155,6 +177,45 @@ export const parrlyApi = {
     request<ParrlyMember>(`/api/groups/${groupId}/members`, {
       method: "POST",
       body: JSON.stringify({ display_name: displayName }),
+    }),
+  createChecklistItem: (
+    groupId: string,
+    item: { title: string; category: ParrlyChecklistCategory; assignee_id: string | null },
+  ) =>
+    request<ParrlyChecklistItem>(`/api/groups/${groupId}/checklist-items`, {
+      method: "POST",
+      body: JSON.stringify(item),
+    }),
+  updateChecklistItem: (
+    groupId: string,
+    itemId: string,
+    item: Partial<Pick<ParrlyChecklistItem, "title" | "category" | "assignee_id" | "completed">>,
+  ) =>
+    request<ParrlyChecklistItem>(`/api/groups/${groupId}/checklist-items/${itemId}`, {
+      method: "PATCH",
+      body: JSON.stringify(item),
+    }),
+  deleteChecklistItem: (groupId: string, itemId: string) =>
+    request<void>(`/api/groups/${groupId}/checklist-items/${itemId}`, {
+      method: "DELETE",
+    }),
+  createGroupNote: (groupId: string, note: Pick<ParrlyGroupNote, "title" | "body">) =>
+    request<ParrlyGroupNote>(`/api/groups/${groupId}/notes`, {
+      method: "POST",
+      body: JSON.stringify({ ...note, pinned: true }),
+    }),
+  updateGroupNote: (
+    groupId: string,
+    noteId: string,
+    note: Partial<Pick<ParrlyGroupNote, "title" | "body" | "pinned">>,
+  ) =>
+    request<ParrlyGroupNote>(`/api/groups/${groupId}/notes/${noteId}`, {
+      method: "PATCH",
+      body: JSON.stringify(note),
+    }),
+  deleteGroupNote: (groupId: string, noteId: string) =>
+    request<void>(`/api/groups/${groupId}/notes/${noteId}`, {
+      method: "DELETE",
     }),
   createTransaction: (
     groupId: string,
