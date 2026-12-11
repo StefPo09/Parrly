@@ -6,6 +6,7 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { ExpenseForm } from "@/components/ExpenseForm";
 import { ActivityFeed } from "@/components/ActivityFeed";
+import { GroupInsights } from "@/components/GroupInsights";
 import { SettlementForm } from "@/components/SettlementForm";
 import {
   OfflineQueuedError,
@@ -158,16 +159,31 @@ export default function Home() {
   }
 
   async function onDeleteTransaction(transaction: ParrlyTransaction) {
-    if (!group || !window.confirm(`Delete “${transaction.description}”? This cannot be undone.`)) return;
+    if (!group) return;
+    if (!window.confirm(`Delete “${transaction.description}”? This cannot be undone.`)) return;
+    const previousGroup = group;
+    setGroup((current) => current?.id === group.id
+      ? {
+        ...current,
+        transactions: current.transactions.filter((item) => item.id !== transaction.id),
+      }
+      : current);
     setWorking(true);
     setError("");
     try {
       await parrlyApi.deleteTransaction(group.id, transaction.id);
-      await refreshGroup(group.id);
-    } catch (cause) {
-      if (!(cause instanceof OfflineQueuedError)) {
-        setError(cause instanceof Error ? cause.message : "Unable to delete this transaction.");
+      try {
+        await refreshGroup(group.id);
+      } catch (cause) {
+        setError(cause instanceof Error
+          ? `Transaction deleted, but the latest group summary could not be loaded: ${cause.message}`
+          : "Transaction deleted, but the latest group summary could not be loaded.");
       }
+    } catch (cause) {
+      if (cause instanceof OfflineQueuedError) return;
+      const message = cause instanceof Error ? cause.message : "Unable to delete this transaction.";
+      setGroup((current) => current?.id === previousGroup.id ? previousGroup : current);
+      setError(message);
     } finally {
       setWorking(false);
     }
@@ -445,6 +461,7 @@ export default function Home() {
                 Record a payment
               </button>
             </div>
+            <GroupInsights group={group} />
             <ActivityFeed
               group={group}
               working={working}

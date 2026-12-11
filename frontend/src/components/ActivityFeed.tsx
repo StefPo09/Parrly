@@ -6,13 +6,14 @@ import {
   type ParrlyGroup,
   type ParrlyTransaction,
 } from "@/lib/parrly";
+import { transactionsToCsv } from "@/lib/csvExport";
 
 type ActivityFeedProps = {
   group: ParrlyGroup;
   working: boolean;
   readOnly?: boolean;
   onEdit: (transaction: ParrlyTransaction) => void;
-  onDelete: (transaction: ParrlyTransaction) => void;
+  onDelete: (transaction: ParrlyTransaction) => Promise<void>;
 };
 
 const CATEGORY_DISPLAY: Record<ParrlyCategory, { icon: string; label: string }> = {
@@ -75,7 +76,27 @@ function allocationNames(
 }
 
 export function ActivityFeed({ group, working, readOnly = false, onEdit, onDelete }: ActivityFeedProps) {
-  const days = activityDays(group.transactions);
+  const transactions = group.transactions;
+  const days = activityDays(transactions);
+
+  function downloadCsv() {
+    const blob = new Blob(["\uFEFF", transactionsToCsv({ ...group, transactions })], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const filename = group.name
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .toLowerCase() || "group";
+    link.href = url;
+    link.download = `${filename}-transactions.csv`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   return (
     <section className="surface-panel mt-5 rounded-[24px] p-5 sm:p-7">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -83,16 +104,24 @@ export function ActivityFeed({ group, working, readOnly = false, onEdit, onDelet
           <h2 className="text-xl font-black">Recent activity</h2>
           <p className="mt-1 text-sm text-[#85887d]">Expenses and payments, newest first</p>
         </div>
-        {group.transactions.length > 0 && (
-          <span className="surface-muted rounded-full px-3 py-1 text-xs font-bold text-[#777a70]">
-            {group.transactions.length} {group.transactions.length === 1 ? "transaction" : "transactions"}
-          </span>
-        )}
+        <div className="no-print flex flex-wrap items-center gap-2">
+          {transactions.length > 0 && (
+            <span className="surface-muted rounded-full px-3 py-1 text-xs font-bold text-[#777a70]">
+              {transactions.length} {transactions.length === 1 ? "transaction" : "transactions"}
+            </span>
+          )}
+          <button type="button" disabled={!transactions.length} onClick={downloadCsv} className="surface-panel min-h-10 rounded-full px-4 py-2 text-sm font-bold disabled:opacity-50">
+            Export CSV
+          </button>
+          <button type="button" disabled={!transactions.length} onClick={() => window.print()} className="surface-panel min-h-10 rounded-full px-4 py-2 text-sm font-bold disabled:opacity-50">
+            Print
+          </button>
+        </div>
       </div>
 
-      {group.transactions.length === 0 ? (
+      {transactions.length === 0 ? (
         <p className="surface-muted mt-5 rounded-xl p-4 text-sm text-[#777a70]">
-          No activity yet. Add an expense to get started.
+          No expenses yet—log the first coffee or taxi.
         </p>
       ) : (
         <div className="mt-4">
@@ -137,7 +166,7 @@ export function ActivityFeed({ group, working, readOnly = false, onEdit, onDelet
                           <button disabled={working} onClick={() => onEdit(transaction)} className="rounded-full border border-[#dfe1da] px-3 py-1.5 text-xs font-bold disabled:opacity-50">
                             Edit
                           </button>
-                          <button disabled={working} onClick={() => onDelete(transaction)} className="rounded-full border border-[#f1c0b4] px-3 py-1.5 text-xs font-bold text-[#9b422e] disabled:opacity-50">
+                          <button disabled={working} onClick={() => void onDelete(transaction)} className="rounded-full border border-[#f1c0b4] px-3 py-1.5 text-xs font-bold text-[#9b422e] disabled:opacity-50">
                             Delete
                           </button>
                         </div>}
