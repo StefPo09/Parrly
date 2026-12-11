@@ -11,9 +11,10 @@ Parrly is a group-expense tracking application for trips, roommates, couples, an
 - Repository functions for group creation, adding/renaming members, transaction create/edit/delete, and group balance reads.
 - A group dashboard with total spend, member net balances, suggested settlements, and a working “Mark as paid” action.
 - An expense form with single or multiple equal payers, selectable sharers, equal/exact/weighted splits, and a live remainder preview.
+- A newest-first activity feed with transaction edit/delete controls and a manual payment-recording form.
 - FastAPI endpoints for group, member, transaction, split, and balance operations.
 
-Activity history, invite-link onboarding, authentication, and live exchange-rate lookup are still being built.
+Invite-link onboarding, authentication, and live exchange-rate lookup are still being built.
 
 ## Project structure
 

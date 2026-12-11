@@ -4,11 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { ExpenseForm } from "@/components/ExpenseForm";
+import { ActivityFeed } from "@/components/ActivityFeed";
+import { SettlementForm } from "@/components/SettlementForm";
 import {
   formatMoney,
   parrlyApi,
   type ParrlyGroup,
   type ParrlyMember,
+  type ParrlyTransaction,
 } from "@/lib/parrly";
 
 export default function Home() {
@@ -20,6 +23,8 @@ export default function Home() {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [expenseFormOpen, setExpenseFormOpen] = useState(false);
+  const [editingTransaction, setEditingTransaction] = useState<ParrlyTransaction | undefined>();
+  const [settlementFormOpen, setSettlementFormOpen] = useState(false);
 
   const refreshGroup = useCallback(async (groupId: string) => {
     const updated = await parrlyApi.getGroup(groupId);
@@ -105,6 +110,20 @@ export default function Home() {
     }
   }
 
+  async function onDeleteTransaction(transaction: ParrlyTransaction) {
+    if (!group || !window.confirm(`Delete “${transaction.description}”? This cannot be undone.`)) return;
+    setWorking(true);
+    setError("");
+    try {
+      await parrlyApi.deleteTransaction(group.id, transaction.id);
+      await refreshGroup(group.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to delete this transaction.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
   function onSwitchGroup() {
     window.localStorage.removeItem("parrly.groupId");
     setGroup(null);
@@ -168,7 +187,10 @@ export default function Home() {
             <div className="mt-5 flex justify-end">
               <button
                 disabled={!group.members.length}
-                onClick={() => setExpenseFormOpen(true)}
+                onClick={() => {
+                  setEditingTransaction(undefined);
+                  setExpenseFormOpen(true);
+                }}
                 className="rounded-full bg-[#235c52] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
               >
                 + Add expense
@@ -231,6 +253,25 @@ export default function Home() {
               </article>
             </div>
 
+            <div className="mt-6 flex justify-end">
+              <button
+                disabled={group.members.length < 2}
+                onClick={() => setSettlementFormOpen(true)}
+                className="rounded-full border border-[#dfe1da] bg-white px-5 py-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Record a payment
+              </button>
+            </div>
+            <ActivityFeed
+              group={group}
+              working={working}
+              onEdit={(transaction) => {
+                setEditingTransaction(transaction);
+                setExpenseFormOpen(true);
+              }}
+              onDelete={onDeleteTransaction}
+            />
+
             <form onSubmit={onAddMember} className="mt-5 flex flex-wrap items-end gap-3 rounded-[22px] border border-[#e1e3dc] bg-white p-5">
               <div className="min-w-[220px] flex-1">
                 <label htmlFor="member-name" className="text-sm font-bold">Add a member</label>
@@ -244,10 +285,25 @@ export default function Home() {
       {group && expenseFormOpen && (
         <ExpenseForm
           group={group}
-          onCancel={() => setExpenseFormOpen(false)}
+          transaction={editingTransaction}
+          onCancel={() => {
+            setExpenseFormOpen(false);
+            setEditingTransaction(undefined);
+          }}
           onSaved={async () => {
             await refreshGroup(group.id);
             setExpenseFormOpen(false);
+            setEditingTransaction(undefined);
+          }}
+        />
+      )}
+      {group && settlementFormOpen && (
+        <SettlementForm
+          group={group}
+          onCancel={() => setSettlementFormOpen(false)}
+          onSaved={async () => {
+            await refreshGroup(group.id);
+            setSettlementFormOpen(false);
           }}
         />
       )}

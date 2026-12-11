@@ -32,6 +32,7 @@ function amountInput(amountMinor: number, currency: string): string {
 }
 
 export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFormProps) {
+  const isTransfer = transaction?.transaction_type === "transfer";
   const firstMemberId = group.members[0]?.id ?? "";
   const [description, setDescription] = useState(transaction?.description ?? "");
   const [amount, setAmount] = useState(
@@ -128,7 +129,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
     setSubmitting(true);
     try {
       const payload = {
-        transaction_type: "expense" as const,
+        transaction_type: transaction?.transaction_type ?? "expense",
         description,
         amount_minor: totalMinor,
         currency: group.base_currency,
@@ -161,7 +162,9 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
       <form onSubmit={submit} className="my-auto max-h-[94vh] w-full max-w-[650px] overflow-y-auto rounded-[26px] bg-white p-5 shadow-2xl sm:p-7">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#85887d]">{transaction ? "Edit expense" : "New expense"}</p>
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#85887d]">
+              {transaction ? `Edit ${isTransfer ? "payment" : "expense"}` : "New expense"}
+            </p>
             <h2 className="mt-1 text-2xl font-black tracking-[-0.04em]">{transaction ? "Update the details" : "Add to the group"}</h2>
           </div>
           <button type="button" onClick={onCancel} aria-label="Close expense form" className="grid h-9 w-9 place-items-center rounded-full bg-[#f3f4ef] text-lg font-bold text-[#65685e]">×</button>
@@ -178,13 +181,15 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
         <section className="mt-5">
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-sm font-bold">Paid by</h3>
-            <label className="flex items-center gap-2 text-xs font-semibold text-[#74776d]">
-              <input type="checkbox" checked={multiplePayers} onChange={(event) => {
-                setMultiplePayers(event.target.checked);
-                if (!event.target.checked && payerIds.length > 1) setPayerIds([payerIds[0]]);
-              }} />
-              Split across multiple payers
-            </label>
+            {!isTransfer && (
+              <label className="flex items-center gap-2 text-xs font-semibold text-[#74776d]">
+                <input type="checkbox" checked={multiplePayers} onChange={(event) => {
+                  setMultiplePayers(event.target.checked);
+                  if (!event.target.checked && payerIds.length > 1) setPayerIds([payerIds[0]]);
+                }} />
+                Split across multiple payers
+              </label>
+            )}
           </div>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {group.members.map((member) => {
@@ -192,8 +197,8 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
               return (
                 <label key={member.id} className={`flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 ${selected ? "border-[#235c52] bg-[#f0f5f1]" : "border-[#e5e7e0]"}`}>
                   <span className="flex items-center gap-2 text-sm font-semibold">
-                    <input type={multiplePayers ? "checkbox" : "radio"} name="expense-payer" checked={selected} onChange={() => {
-                      if (multiplePayers) toggleId(payerIds, member.id, setPayerIds);
+                    <input type={multiplePayers && !isTransfer ? "checkbox" : "radio"} name="expense-payer" checked={selected} onChange={() => {
+                      if (multiplePayers && !isTransfer) toggleId(payerIds, member.id, setPayerIds);
                       else setPayerIds([member.id]);
                     }} />
                     {member.display_name}
@@ -207,34 +212,39 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
 
         <section className="mt-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-sm font-bold">Split between</h3>
-            <label className="flex items-center gap-2 text-xs font-semibold text-[#74776d]">
-              <input type="checkbox" checked={customSharers} onChange={(event) => {
-                setCustomSharers(event.target.checked);
-                if (!event.target.checked) setSharerIds(group.members.map((member) => member.id));
-              }} />
-              Choose who shares
-            </label>
+            <h3 className="text-sm font-bold">{isTransfer ? "Paid to" : "Split between"}</h3>
+            {!isTransfer && (
+              <label className="flex items-center gap-2 text-xs font-semibold text-[#74776d]">
+                <input type="checkbox" checked={customSharers} onChange={(event) => {
+                  setCustomSharers(event.target.checked);
+                  if (!event.target.checked) setSharerIds(group.members.map((member) => member.id));
+                }} />
+                Choose who shares
+              </label>
+            )}
           </div>
-          {customSharers && (
+          {(customSharers || isTransfer) && (
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {group.members.map((member) => (
                 <label key={member.id} className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#e5e7e0] px-3 py-2.5 text-sm font-semibold">
-                  <input type="checkbox" checked={sharerIds.includes(member.id)} onChange={() => toggleId(sharerIds, member.id, setSharerIds)} />
+                  <input type={isTransfer ? "radio" : "checkbox"} name={isTransfer ? "transfer-recipient" : undefined} checked={sharerIds.includes(member.id)} onChange={() => {
+                    if (isTransfer) setSharerIds([member.id]);
+                    else toggleId(sharerIds, member.id, setSharerIds);
+                  }} />
                   {member.display_name}
                 </label>
               ))}
             </div>
           )}
-          <div className="mt-3 flex items-center gap-2">
+          {!isTransfer && <div className="mt-3 flex items-center gap-2">
             <label htmlFor="split-mode" className="text-xs font-bold text-[#74776d]">Split style</label>
             <select id="split-mode" value={splitMode} onChange={(event) => setSplitMode(event.target.value as SplitMode)} className="rounded-lg border border-[#dfe1da] px-3 py-2 text-sm font-semibold">
               <option value="equal">Equally</option>
               <option value="exact">Exact amounts</option>
               <option value="weight">Shares / weights</option>
             </select>
-          </div>
-          {splitMode !== "equal" && (
+          </div>}
+          {!isTransfer && splitMode !== "equal" && (
             <div className="mt-2 space-y-2">
               {sharerIds.map((memberId) => (
                 <label key={memberId} className="flex items-center justify-between gap-3 rounded-xl bg-[#f7f8f5] px-3 py-2">
@@ -252,7 +262,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
             </div>
           )}
 
-          <div className="mt-4 rounded-2xl bg-[#f3f4ef] p-4">
+          {!isTransfer && <div className="mt-4 rounded-2xl bg-[#f3f4ef] p-4">
             <div className="flex items-center justify-between">
               <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#777a70]">Live split preview</p>
               {totalMinor !== null && totalMinor > 0 && <p className="text-sm font-black">{formatMoney(totalMinor, group.base_currency)}</p>}
@@ -276,7 +286,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
                 )}
               </div>
             ) : <p className="mt-2 text-sm text-[#85887d]">Enter a total to preview the split.</p>}
-          </div>
+          </div>}
         </section>
 
         <div className="mt-6 flex justify-end gap-3">

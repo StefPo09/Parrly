@@ -114,6 +114,10 @@ export const parrlyApi = {
       method: "PUT",
       body: JSON.stringify(transaction),
     }),
+  deleteTransaction: (groupId: string, transactionId: string) =>
+    request<void>(`/api/groups/${groupId}/transactions/${transactionId}`, {
+      method: "DELETE",
+    }),
 };
 
 export function currencyFractionDigits(currency: string): number {
