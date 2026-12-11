@@ -216,14 +216,39 @@ export function formatMoney(amountMinor: number, currency: string): string {
 
 export function parseMoneyToMinorUnits(value: string, currency: string): number | null {
   const fractionDigits = currencyFractionDigits(currency);
+  const parts = new Intl.NumberFormat().formatToParts(12345.6);
+  const groupSeparator = parts.find((part) => part.type === "group")?.value ?? ",";
+  const decimalSeparator = parts.find((part) => part.type === "decimal")?.value ?? ".";
+  const escapedGroup = groupSeparator.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedDecimal = decimalSeparator.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const groupedWhole = String.raw`(?:0|[1-9]\d{0,2}(?:${escapedGroup}\d{3})+|[1-9]\d*)`;
   const expression = fractionDigits === 0
-    ? /^(?:0|[1-9]\d*)$/
-    : new RegExp(`^(?:0|[1-9]\\d*)(?:\\.\\d{0,${fractionDigits}})?$`);
+    ? new RegExp(`^${groupedWhole}$`)
+    : new RegExp(`^${groupedWhole}(?:${escapedDecimal}\\d{0,${fractionDigits}})?$`);
   if (!expression.test(value)) return null;
 
-  const [whole, fraction = ""] = value.split(".");
-  const minorUnits = BigInt(whole) * 10n ** BigInt(fractionDigits)
+  const [wholeInput, fraction = ""] = value.split(decimalSeparator);
+  const normalizedWhole = wholeInput.replaceAll(groupSeparator, "");
+  const minorUnits = BigInt(normalizedWhole) * 10n ** BigInt(fractionDigits)
     + BigInt((fraction + "0".repeat(fractionDigits)).slice(0, fractionDigits) || "0");
   if (minorUnits > BigInt(Number.MAX_SAFE_INTEGER)) return null;
   return Number(minorUnits);
+}
+
+export function formatMoneyDraft(value: string, currency: string): string {
+  const fractionDigits = currencyFractionDigits(currency);
+  const parts = new Intl.NumberFormat().formatToParts(12345.6);
+  const groupSeparator = parts.find((part) => part.type === "group")?.value ?? ",";
+  const decimalSeparator = parts.find((part) => part.type === "decimal")?.value ?? ".";
+  const withoutGrouping = value.replaceAll(groupSeparator, "");
+  const normalized = (decimalSeparator === "."
+    ? withoutGrouping
+    : withoutGrouping.replace(decimalSeparator, ".")).replace(/[^\d.]/g, "");
+  const separator = normalized.indexOf(".");
+  const wholeInput = (separator < 0 ? normalized : normalized.slice(0, separator))
+    .replace(/^0+(?=\d)/, "");
+  const whole = wholeInput.replace(/\B(?=(\d{3})+(?!\d))/g, groupSeparator);
+  if (fractionDigits === 0 || separator < 0) return whole;
+  const fraction = normalized.slice(separator + 1).replaceAll(".", "").slice(0, fractionDigits);
+  return `${whole || "0"}${decimalSeparator}${fraction}`;
 }
