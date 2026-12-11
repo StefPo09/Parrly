@@ -172,6 +172,7 @@ def test_fetch_group_balances_uses_transaction_exchange_rate_snapshot(db_engine)
             payer_allocations={alex.id: 1000},
             share_allocations={alex.id: 500, blair.id: 500},
             exchange_rate_snapshot=Decimal("0.9"),
+            exchange_rate_override=True,
         )
         create_transaction(
             session,

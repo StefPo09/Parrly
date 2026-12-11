@@ -12,6 +12,7 @@ export interface ParrlyTransaction {
   amount_minor: number;
   currency: string;
   exchange_rate_snapshot: string;
+  exchange_rate_override: boolean;
   occurred_at: string;
   created_at: string;
   payer_allocations: { member_id: string; amount_minor: number }[];
@@ -41,7 +42,7 @@ export interface ParrlyGroup {
   total_spent_minor: number;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8001";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
@@ -54,7 +55,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       },
     });
   } catch {
-    throw new Error("Can't reach Parrly's API. Check that the backend is running.");
+    throw new Error(`Can't reach Parrly's API at ${API_BASE}. Check that the backend is running at this address.`);
   }
 
   if (!response.ok) {
@@ -99,6 +100,8 @@ export const parrlyApi = {
       description: string;
       amount_minor: number;
       currency: string;
+      exchange_rate_snapshot: string;
+      exchange_rate_override: boolean;
       payer_allocations: Record<string, number>;
       share_allocations: Record<string, number>;
     },
@@ -115,6 +118,8 @@ export const parrlyApi = {
       description: string;
       amount_minor: number;
       currency: string;
+      exchange_rate_snapshot: string;
+      exchange_rate_override: boolean;
       payer_allocations: Record<string, number>;
       share_allocations: Record<string, number>;
     },

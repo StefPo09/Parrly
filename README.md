@@ -11,11 +11,12 @@ Parrly is a group-expense tracking application for trips, roommates, couples, an
 - Repository functions for group creation, adding/renaming members, transaction create/edit/delete, and group balance reads.
 - A group dashboard with total spend, member net balances, suggested settlements, and a working “Mark as paid” action.
 - An expense form with single or multiple equal payers, selectable sharers, equal/exact/weighted splits, and a live remainder preview.
+- Multi-currency expenses with transaction-time manual exchange-rate snapshots and currency-aware entry/formatting.
 - A newest-first activity feed with transaction edit/delete controls and a manual payment-recording form.
 - Shareable invite links with a group preview and account-free guest joining.
 - FastAPI endpoints for group, member, transaction, split, and balance operations.
 
-Authentication and live exchange-rate lookup are still being built. Group links are bearer links: anyone with an invite can view the group and join it as an unclaimed member.
+Authentication and live exchange-rate lookup are still being built. Non-base-currency expenses require a manually entered rate, saved with the transaction so later rate changes do not alter historical balances. Group links are bearer links: anyone with an invite can view the group and join it as an unclaimed member.
 
 ## Project structure
 
@@ -98,7 +99,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. The frontend uses `http://localhost:8000` for the API by default. When running the Git Bash backend on port `8001`, set this in the frontend terminal before `npm run dev`: `export NEXT_PUBLIC_API_URL="http://127.0.0.1:8001"`. In PowerShell, use `$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"`.
+Open the URL printed by `npm run dev` (usually `http://localhost:3000`; Next.js may use `3001` if `3000` is busy). The backend allows local `localhost` and `127.0.0.1` frontend origins on any port. The frontend uses `http://127.0.0.1:8001` for the API by default, matching the Git Bash backend command above. If you run the PowerShell backend on port `8000`, set this in the frontend terminal before `npm run dev`: in Git Bash, `export NEXT_PUBLIC_API_URL="http://127.0.0.1:8000"`; in PowerShell, `$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"`.
 
 ## Data model
 
@@ -106,10 +107,10 @@ The initial migration creates:
 
 - **Groups**, with a base currency and share token.
 - **Members**, which may be linked to a claimed user or remain unclaimed when added manually, by invite, or through a group link.
-- **Transactions**, with type (`expense`, `transfer`, or `income`), amount in minor units, currency, date, and an exchange-rate snapshot relative to the group base currency.
+- **Transactions**, with type (`expense`, `transfer`, or `income`), amount in the transaction currency's minor units, currency, date, exchange-rate snapshot relative to the group base currency, and a flag identifying manually overridden rates.
 - **Transaction payers** and **transaction shares**, which support multiple payers and participants.
 
-The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. Exchange rates must currently be supplied when writing a transaction; Parrly does not fetch rates. The dashboard persists the current group ID in browser local storage. The group’s invite token is used in `/join/<token>` links; invitees can preview the group, join under a display name, and start using it without an account.
+The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. For non-base expenses, the expense form accepts a manual rate expressed as one transaction-currency unit to group-base units; Parrly does not fetch rates. The dashboard persists the current group ID in browser local storage. The group’s invite token is used in `/join/<token>` links; invitees can preview the group, join under a display name, and start using it without an account.
 
 ## Tests and checks
 

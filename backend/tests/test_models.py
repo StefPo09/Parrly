@@ -68,6 +68,7 @@ def test_persists_unclaimed_members_and_transaction_allocations(db_engine):
             amount_minor=12345,
             currency="USD",
             exchange_rate_snapshot=Decimal("0.9234000000"),
+            exchange_rate_override=True,
         )
         session.add(expense)
         session.flush()
@@ -93,6 +94,7 @@ def test_persists_unclaimed_members_and_transaction_allocations(db_engine):
         assert loaded is not None
         assert loaded.currency == "USD"
         assert loaded.exchange_rate_snapshot == Decimal("0.9234000000")
+        assert loaded.exchange_rate_override is True
         assert loaded.payers[0].member.claimed_user_id == "auth-user-123"
         assert loaded.shares[0].member.joined_via == "link"
 

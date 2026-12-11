@@ -99,18 +99,32 @@ def _validate_transaction(
     amount_minor: int,
     currency: str,
     exchange_rate_snapshot: Decimal | int | float | str,
+    exchange_rate_override: bool,
     payer_allocations: AllocationMap,
     share_allocations: AllocationMap,
-) -> tuple[str, str, int, str, Decimal, dict[str, int], dict[str, int]]:
+) -> tuple[str, str, int, str, Decimal, bool, dict[str, int], dict[str, int]]:
     if transaction_type not in _TRANSACTION_TYPES:
         raise RepositoryError("Transaction type must be expense, transfer, or income")
     description = _required_text(description, "Description", 160)
     amount_minor = _positive_amount(amount_minor, "Transaction amount")
     currency = _currency(currency)
     rate = _validate_rate(exchange_rate_snapshot)
+    if not isinstance(exchange_rate_override, bool):
+        raise RepositoryError("Exchange-rate override flag must be boolean")
+    if not exchange_rate_override and rate != Decimal("1"):
+        raise RepositoryError("A custom exchange rate must be marked as a manual override")
     payers = _validate_allocations(payer_allocations, amount_minor, "payer")
     shares = _validate_allocations(share_allocations, amount_minor, "share")
-    return transaction_type, description, amount_minor, currency, rate, payers, shares
+    return (
+        transaction_type,
+        description,
+        amount_minor,
+        currency,
+        rate,
+        exchange_rate_override,
+        payers,
+        shares,
+    )
 
 
 def _require_group(session: Session, group_id: str) -> Group:
@@ -207,6 +221,7 @@ def create_transaction(
     payer_allocations: AllocationMap,
     share_allocations: AllocationMap,
     exchange_rate_snapshot: Decimal | int | float | str = Decimal("1"),
+    exchange_rate_override: bool = False,
     occurred_at: datetime | None = None,
 ) -> Transaction:
     (
@@ -215,6 +230,7 @@ def create_transaction(
         amount_minor,
         currency,
         exchange_rate_snapshot,
+        exchange_rate_override,
         payers,
         shares,
     ) = _validate_transaction(
@@ -223,6 +239,7 @@ def create_transaction(
         amount_minor,
         currency,
         exchange_rate_snapshot,
+        exchange_rate_override,
         payer_allocations,
         share_allocations,
     )
@@ -230,7 +247,9 @@ def create_transaction(
         raise RepositoryError("Transaction date must be a datetime")
 
     with _atomic(session):
-        _require_group(session, group_id)
+        group = _require_group(session, group_id)
+        if currency != group.base_currency and not exchange_rate_override:
+            raise RepositoryError("Non-base currency transactions require a manual exchange rate")
         _require_members(session, group_id, set(payers) | set(shares))
         transaction = Transaction(
             group_id=group_id,
@@ -239,6 +258,7 @@ def create_transaction(
             amount_minor=amount_minor,
             currency=currency,
             exchange_rate_snapshot=exchange_rate_snapshot,
+            exchange_rate_override=exchange_rate_override,
             occurred_at=occurred_at or utc_now(),
         )
         session.add(transaction)
@@ -275,6 +295,7 @@ def edit_transaction(
     payer_allocations: AllocationMap,
     share_allocations: AllocationMap,
     exchange_rate_snapshot: Decimal | int | float | str = Decimal("1"),
+    exchange_rate_override: bool = False,
     occurred_at: datetime | None = None,
 ) -> Transaction:
     (
@@ -283,6 +304,7 @@ def edit_transaction(
         amount_minor,
         currency,
         exchange_rate_snapshot,
+        exchange_rate_override,
         payers,
         shares,
     ) = _validate_transaction(
@@ -291,6 +313,7 @@ def edit_transaction(
         amount_minor,
         currency,
         exchange_rate_snapshot,
+        exchange_rate_override,
         payer_allocations,
         share_allocations,
     )
@@ -308,6 +331,9 @@ def edit_transaction(
         )
         if transaction is None:
             raise RepositoryError(f"Transaction not found in group: {transaction_id}")
+        group = _require_group(session, group_id)
+        if currency != group.base_currency and not exchange_rate_override:
+            raise RepositoryError("Non-base currency transactions require a manual exchange rate")
         _require_members(session, group_id, set(payers) | set(shares))
 
         transaction.transaction_type = transaction_type
@@ -315,6 +341,7 @@ def edit_transaction(
         transaction.amount_minor = amount_minor
         transaction.currency = currency
         transaction.exchange_rate_snapshot = exchange_rate_snapshot
+        transaction.exchange_rate_override = exchange_rate_override
         if occurred_at is not None:
             transaction.occurred_at = occurred_at
 

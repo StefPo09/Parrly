@@ -100,6 +100,8 @@ export default function Home() {
         description: "Settlement",
         amount_minor: settlement.amount_minor,
         currency: group.base_currency,
+        exchange_rate_snapshot: "1",
+        exchange_rate_override: false,
         payer_allocations: { [settlement.from_member_id]: settlement.amount_minor },
         share_allocations: { [settlement.to_member_id]: settlement.amount_minor },
       });

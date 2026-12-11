@@ -43,6 +43,8 @@ export function SettlementForm({ group, onCancel, onSaved }: SettlementFormProps
         description,
         amount_minor: amountMinor,
         currency: group.base_currency,
+        exchange_rate_snapshot: "1",
+        exchange_rate_override: false,
         payer_allocations: { [fromMemberId]: amountMinor },
         share_allocations: { [toMemberId]: amountMinor },
       });

@@ -15,6 +15,7 @@ from sqlalchemy import (
     Numeric,
     String,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -111,6 +112,10 @@ class Transaction(Base):
             "exchange_rate_snapshot > 0",
             name="ck_transactions_exchange_rate_positive",
         ),
+        CheckConstraint(
+            "exchange_rate_override IN (0, 1)",
+            name="ck_transactions_exchange_rate_override",
+        ),
         UniqueConstraint("id", "group_id", name="uq_transactions_id_group_id"),
         Index("ix_transactions_group_date", "group_id", "occurred_at"),
     )
@@ -127,6 +132,9 @@ class Transaction(Base):
     # Multiplier converting transaction currency into the group's base currency.
     exchange_rate_snapshot: Mapped[Decimal] = mapped_column(
         Numeric(20, 10), nullable=False, default=Decimal("1")
+    )
+    exchange_rate_override: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default=false()
     )
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now

@@ -119,6 +119,42 @@ def test_group_transaction_endpoint_rejects_bad_allocation_total(client: TestCli
     assert response.status_code == 422
 
 
+def test_non_base_expense_persists_manual_exchange_rate(client: TestClient):
+    group = client.post(
+        "/api/groups",
+        json={"name": "Currency trip", "base_currency": "EUR"},
+    ).json()
+    members = [
+        client.post(
+            f"/api/groups/{group['id']}/members",
+            json={"display_name": name},
+        ).json()
+        for name in ("Alex", "Blair")
+    ]
+    payload = {
+        "transaction_type": "expense",
+        "description": "USD dinner",
+        "amount_minor": 1000,
+        "currency": "USD",
+        "exchange_rate_snapshot": "0.92",
+        "exchange_rate_override": True,
+        "payer_allocations": {members[0]["id"]: 1000},
+        "share_allocations": {members[0]["id"]: 500, members[1]["id"]: 500},
+    }
+
+    created = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+
+    assert created.status_code == 201
+    assert created.json()["exchange_rate_snapshot"] == "0.9200000000"
+    assert created.json()["exchange_rate_override"] is True
+    assert [balance["balance_minor"] for balance in
+            client.get(f"/api/groups/{group['id']}").json()["balances"]] == [460, -460]
+
+    payload["exchange_rate_override"] = False
+    rejected = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+    assert rejected.status_code == 422
+
+
 def test_expense_can_be_edited_and_deleted_through_api(client: TestClient):
     group = client.post("/api/groups", json={"name": "Editing"}).json()
     members = [
@@ -196,3 +232,16 @@ def test_unknown_share_link_is_not_found(client: TestClient):
         "/api/share/not-a-real-token/members",
         json={"display_name": "Guest"},
     ).status_code == 404
+
+
+def test_local_frontend_on_fallback_port_is_allowed_by_cors(client: TestClient):
+    response = client.options(
+        "/api/groups",
+        headers={
+            "Origin": "http://localhost:3001",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:3001"
