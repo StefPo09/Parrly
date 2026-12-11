@@ -69,12 +69,16 @@ py -m venv .venv
 source .venv/Scripts/activate
 python -m pip install -r requirements.txt
 python -m alembic upgrade head
-python -m uvicorn app.main:app --reload --port 8000
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
 
 In Git Bash, activate the environment with `source .venv/Scripts/activate`—the `.\.venv\Scripts\Activate.ps1` command is PowerShell-only.
 
-Keep the terminal open while the server runs. If PowerShell blocks virtual-environment activation, skip activation and run the commands using the venv's Python explicitly:
+Keep the terminal open while the server runs. Open `http://127.0.0.1:8001/health`; it should return `{"status":"ok"}`. Use the same address with `/docs` for the interactive API docs. Port `8001` avoids Windows denying access to port `8000`; if it is also unavailable, choose another port such as `8080` and use that port in the URL.
+
+Do not run `python run.py`—there is no `run.py` in this project. Start the server with the `python -m uvicorn app.main:app ...` command above.
+
+If PowerShell blocks virtual-environment activation, skip activation and run the commands using the venv's Python explicitly:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -82,7 +86,7 @@ Keep the terminal open while the server runs. If PowerShell blocks virtual-envir
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-The default SQLite database is `backend/parrly.db` (the working directory must be `backend` when running migrations or the server). Confirm the backend is running by opening `http://localhost:8000/health`; it should return `{"status":"ok"}`. Interactive API documentation is at `http://localhost:8000/docs`.
+The default SQLite database is `backend/parrly.db` (the working directory must be `backend` when running migrations or the server). For the PowerShell command above, the health check is at `http://localhost:8000/health`; interactive API documentation is at `http://localhost:8000/docs`.
 
 ### Frontend
 
@@ -94,7 +98,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. The frontend uses `http://localhost:8000` for the API by default. To use another backend address, set `NEXT_PUBLIC_API_URL` before starting Next.js, for example `$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"`.
+Open `http://localhost:3000`. The frontend uses `http://localhost:8000` for the API by default. When running the Git Bash backend on port `8001`, set this in the frontend terminal before `npm run dev`: `export NEXT_PUBLIC_API_URL="http://127.0.0.1:8001"`. In PowerShell, use `$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"`.
 
 ## Data model
 
