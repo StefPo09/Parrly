@@ -44,20 +44,30 @@ Authentication and live exchange-rate lookup are still being built. Group links 
 
 ### Backend
 
-From the repository root, install the backend dependencies, apply migrations, and start FastAPI:
+Requirements: Python 3.10 or newer and the Python launcher (`py`). Open PowerShell in the repository root and run:
 
 ```powershell
 cd backend
-py -m pip install -r requirements.txt
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 py -m alembic upgrade head
 py -m uvicorn app.main:app --reload --port 8000
 ```
 
-The default database is SQLite at `backend/parrly.db`. Set `DATABASE_URL` to use another SQLAlchemy-supported database. The health check is at `http://localhost:8000/health`; interactive API documentation is at `http://localhost:8000/docs`. The frontend calls `http://localhost:8000` by default; set `NEXT_PUBLIC_API_URL` to override it.
+Keep this terminal open while the server runs. If PowerShell blocks virtual-environment activation, skip activation and run the commands using the venv's Python explicitly:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+```
+
+The default SQLite database is `backend/parrly.db` (the working directory must be `backend` when running migrations or the server). Confirm the backend is running by opening `http://localhost:8000/health`; it should return `{"status":"ok"}`. Interactive API documentation is at `http://localhost:8000/docs`.
 
 ### Frontend
 
-In another terminal:
+To use the UI, open a second PowerShell terminal in the repository root and run:
 
 ```powershell
 cd frontend
@@ -65,7 +75,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Open `http://localhost:3000`. The frontend uses `http://localhost:8000` for the API by default. To use another backend address, set `NEXT_PUBLIC_API_URL` before starting Next.js, for example `$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"`.
 
 ## Data model
 
