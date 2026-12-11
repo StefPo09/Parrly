@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
+import { QRCodeSVG } from "qrcode.react";
 import { ExpenseForm } from "@/components/ExpenseForm";
 import { ActivityFeed } from "@/components/ActivityFeed";
 import { SettlementForm } from "@/components/SettlementForm";
@@ -20,6 +21,7 @@ import {
   type ParrlyAccent,
   type ParrlyGroup,
   type ParrlyMember,
+  type ParrlySettlement,
   type ParrlyTransaction,
 } from "@/lib/parrly";
 
@@ -35,7 +37,9 @@ export default function Home() {
   const [expenseFormOpen, setExpenseFormOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<ParrlyTransaction | undefined>();
   const [settlementFormOpen, setSettlementFormOpen] = useState(false);
+  const [settlementPrefill, setSettlementPrefill] = useState<ParrlySettlement | undefined>();
   const [linkCopied, setLinkCopied] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [offlineState, setOfflineState] = useState<OfflineSyncState>({
     pending: 0,
     syncing: false,
@@ -153,31 +157,6 @@ export default function Home() {
     }
   }
 
-  async function onRecordSettlement(settlement: ParrlyGroup["suggested_settlements"][number]) {
-    if (!group) return;
-    setWorking(true);
-    setError("");
-    try {
-      await parrlyApi.createTransaction(group.id, {
-        transaction_type: "transfer",
-        description: "Settlement",
-        amount_minor: settlement.amount_minor,
-        currency: group.base_currency,
-        exchange_rate_snapshot: "1",
-        exchange_rate_override: false,
-        payer_allocations: { [settlement.from_member_id]: settlement.amount_minor },
-        share_allocations: { [settlement.to_member_id]: settlement.amount_minor },
-      });
-      await refreshGroup(group.id);
-    } catch (cause) {
-      if (!(cause instanceof OfflineQueuedError)) {
-        setError(cause instanceof Error ? cause.message : "Unable to record settlement.");
-      }
-    } finally {
-      setWorking(false);
-    }
-  }
-
   async function onDeleteTransaction(transaction: ParrlyTransaction) {
     if (!group || !window.confirm(`Delete “${transaction.description}”? This cannot be undone.`)) return;
     setWorking(true);
@@ -202,6 +181,11 @@ export default function Home() {
 
   async function onShareGroup() {
     if (!group) return;
+    setShareOpen(true);
+  }
+
+  async function onCopyInviteLink() {
+    if (!group) return;
     try {
       await navigator.clipboard.writeText(
         `${window.location.origin}/join/${group.share_token}`,
@@ -210,6 +194,49 @@ export default function Home() {
       window.setTimeout(() => setLinkCopied(false), 1800);
     } catch {
       setError("Could not copy the invite link. Check clipboard permissions and try again.");
+    }
+  }
+
+  async function onChangeCurrency(nextCurrency: string) {
+    if (!group) return;
+    setWorking(true);
+    setError("");
+    try {
+      await parrlyApi.updateGroupSettings(group.id, { base_currency: nextCurrency });
+      await refreshGroup(group.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to update the base currency.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function onArchiveGroup() {
+    if (!group || !window.confirm(`Archive “${group.name}”? It will become read-only.`)) return;
+    setWorking(true);
+    setError("");
+    try {
+      await parrlyApi.archiveGroup(group.id);
+      await refreshGroup(group.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to archive this group.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function onCloneGroup() {
+    if (!group) return;
+    setWorking(true);
+    setError("");
+    try {
+      const clone = await parrlyApi.cloneGroup(group.id);
+      window.localStorage.setItem("parrly.groupId", clone.id);
+      await refreshGroup(clone.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to create a new trip.");
+    } finally {
+      setWorking(false);
     }
   }
 
@@ -227,7 +254,7 @@ export default function Home() {
         {group && (
           <div className="flex gap-2">
             <button onClick={onShareGroup} className="surface-panel rounded-full px-4 py-2 text-sm font-bold">
-              {linkCopied ? "Invite link copied" : "Share group"}
+              Share / QR
             </button>
             <button onClick={onSwitchGroup} className="surface-panel rounded-full px-4 py-2 text-sm font-bold">
               Switch group
@@ -300,16 +327,38 @@ export default function Home() {
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#85887d]">Group dashboard</p>
                 <h1 className="mt-2 text-4xl font-black tracking-[-0.05em] sm:text-5xl">{group.name}</h1>
-                <p className="mt-2 text-sm font-semibold text-[#777a70]">{group.members.length} {group.members.length === 1 ? "member" : "members"} · {group.base_currency}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="accent-soft rounded-full px-3 py-1 text-xs font-bold capitalize">{group.accent_color}</span>
+                  {group.members.map((member) => (
+                    <span key={member.id} className="surface-muted rounded-full px-3 py-1 text-xs font-semibold">{member.display_name}</span>
+                  ))}
+                  {group.archived && <span className="rounded-full bg-[#e7e8e2] px-3 py-1 text-xs font-bold text-[#65685f]">Archived · read-only</span>}
+                </div>
               </div>
-              <div className="surface-panel rounded-2xl px-5 py-4">
-                <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#85887d]">Total spent</p>
-                <p className="money-amount mt-1 text-2xl font-black">{formatMoney(group.total_spent_minor, group.base_currency)}</p>
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="text-xs font-bold text-[#85887d]">
+                  Base currency
+                  <select
+                    value={group.base_currency}
+                    disabled={working || group.archived || group.transactions.length > 0}
+                    onChange={(event) => void onChangeCurrency(event.target.value)}
+                    className="surface-panel mt-1 block rounded-xl px-3 py-2 text-sm font-bold text-[#232620] disabled:opacity-70"
+                    title={group.transactions.length > 0 ? "Base currency is locked after the first transaction" : undefined}
+                  >
+                    {[...new Set([group.base_currency, "USD", "EUR", "GBP", "CAD", "AUD", "JPY", "CHF"])].map((code) => <option key={code} value={code}>{code}</option>)}
+                  </select>
+                </label>
+                <div className="surface-panel rounded-2xl px-5 py-3">
+                  <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#85887d]">Total spent</p>
+                  <p className="money-amount mt-1 text-xl font-black">{formatMoney(group.total_spent_minor, group.base_currency)}</p>
+                </div>
               </div>
             </div>
-            <div className="mt-5 flex justify-end">
+            {!group.archived && <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button disabled={working} onClick={() => void onCloneGroup()} className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold disabled:opacity-60">New trip from members</button>
+              <button disabled={working} onClick={() => void onArchiveGroup()} className="surface-panel rounded-full px-4 py-2.5 text-sm font-bold text-[#8e4939] disabled:opacity-60">Archive group</button>
               <button
-                disabled={!group.members.length}
+                disabled={!group.members.length || working}
                 onClick={() => {
                   setEditingTransaction(undefined);
                   setExpenseFormOpen(true);
@@ -318,7 +367,8 @@ export default function Home() {
               >
                 + Add expense
               </button>
-            </div>
+            </div>}
+            {group.archived && <p className="surface-muted mt-5 rounded-xl px-4 py-3 text-sm font-semibold text-[#65685f]">This group is archived. Balances and activity remain available, but changes are disabled.</p>}
 
             <div className="mt-8 grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
               <article className="surface-panel rounded-[24px] p-5 sm:p-7">
@@ -355,7 +405,7 @@ export default function Home() {
               <article className="surface-panel rounded-[24px] border-l-4 p-5 sm:p-7" style={{ borderLeftColor: "var(--accent)" }}>
                 <p className="accent-ink text-xs font-bold uppercase tracking-[0.14em]">The easy part</p>
                 <h2 className="mt-2 text-xl font-black">Suggested settlements</h2>
-                <p className="mt-1 text-sm text-white/70">A few transfers to make everyone even.</p>
+                <p className="mt-1 text-sm text-[#85887d]">A few transfers to make everyone even.</p>
                 {group.suggested_settlements.length === 0 ? (
                   <p className="surface-muted mt-6 rounded-xl p-4 text-sm font-semibold">{group.members.length < 2 ? "Add at least two members to start settling expenses." : "Everyone is all settled up. Nice."}</p>
                 ) : (
@@ -366,8 +416,11 @@ export default function Home() {
                           <p className="text-sm font-bold">{memberNames.get(settlement.from_member_id)} <span className="text-muted">pays</span> {memberNames.get(settlement.to_member_id)}</p>
                           <p className="money-amount shrink-0 text-sm font-black">{formatMoney(settlement.amount_minor, group.base_currency)}</p>
                         </div>
-                        <button disabled={working} onClick={() => onRecordSettlement(settlement)} className="accent-action mt-3 rounded-full px-4 py-2 text-xs font-black disabled:opacity-60">
-                          Mark as paid
+                        <button disabled={working || group.archived} onClick={() => {
+                          setSettlementPrefill(settlement);
+                          setSettlementFormOpen(true);
+                        }} className="accent-action mt-3 rounded-full px-4 py-2 text-xs font-black disabled:opacity-60">
+                          Record settlement
                         </button>
                       </div>
                     ))}
@@ -378,8 +431,11 @@ export default function Home() {
 
             <div className="mt-6 flex justify-end">
               <button
-                disabled={group.members.length < 2}
-                onClick={() => setSettlementFormOpen(true)}
+                disabled={group.members.length < 2 || group.archived}
+                onClick={() => {
+                  setSettlementPrefill(undefined);
+                  setSettlementFormOpen(true);
+                }}
                 className="surface-panel rounded-full px-5 py-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Record a payment
@@ -388,6 +444,7 @@ export default function Home() {
             <ActivityFeed
               group={group}
               working={working}
+              readOnly={group.archived}
               onEdit={(transaction) => {
                 setEditingTransaction(transaction);
                 setExpenseFormOpen(true);
@@ -395,13 +452,14 @@ export default function Home() {
               onDelete={onDeleteTransaction}
             />
 
-            <form onSubmit={onAddMember} className="surface-panel mt-5 flex flex-wrap items-end gap-3 rounded-[22px] p-5">
+            {!group.archived && <form onSubmit={onAddMember} className="surface-panel mt-5 flex flex-wrap items-end gap-3 rounded-[22px] p-5">
               <div className="min-w-[220px] flex-1">
                 <label htmlFor="member-name" className="text-sm font-bold">Add a member</label>
                 <input id="member-name" required maxLength={80} value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Their name" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
               </div>
-              <button disabled={working} className="accent-action rounded-full px-5 py-3.5 text-sm font-bold disabled:opacity-60">{working ? "Saving…" : "Add member"}</button>
+              <button disabled={working || group.archived} className="accent-action rounded-full px-5 py-3.5 text-sm font-bold disabled:opacity-60">{working ? "Saving…" : "Add member"}</button>
             </form>
+            }
           </section>
         )}
       </div>
@@ -423,12 +481,37 @@ export default function Home() {
       {group && settlementFormOpen && (
         <SettlementForm
           group={group}
-          onCancel={() => setSettlementFormOpen(false)}
+          initialPayment={settlementPrefill ? {
+            fromMemberId: settlementPrefill.from_member_id,
+            toMemberId: settlementPrefill.to_member_id,
+            amountMinor: settlementPrefill.amount_minor,
+          } : undefined}
+          onCancel={() => {
+            setSettlementFormOpen(false);
+            setSettlementPrefill(undefined);
+          }}
           onSaved={async () => {
             await refreshGroup(group.id);
             setSettlementFormOpen(false);
+            setSettlementPrefill(undefined);
           }}
         />
+      )}
+      {group && shareOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17201dcc] p-4">
+          <section aria-labelledby="share-group-title" className="surface-panel my-auto w-full max-w-[420px] rounded-[26px] p-6 text-center">
+            <h2 id="share-group-title" className="text-2xl font-black">Invite to {group.name}</h2>
+            <p className="mt-2 text-sm text-[#777a70]">Scan the code to open the group invite.</p>
+            <div className="mx-auto mt-5 w-fit rounded-xl border border-[#eff0eb] bg-white p-3">
+              <QRCodeSVG value={`${typeof window !== "undefined" ? window.location.origin : ""}/join/${group.share_token}`} size={192} />
+            </div>
+            <p className="mt-4 break-all rounded-xl bg-[#f7f8f5] px-3 py-2 text-xs text-[#65685f]">{typeof window !== "undefined" ? `${window.location.origin}/join/${group.share_token}` : ""}</p>
+            <div className="mt-5 flex justify-center gap-3">
+              <button type="button" onClick={() => setShareOpen(false)} className="surface-panel rounded-full px-5 py-3 text-sm font-bold">Close</button>
+              <button type="button" onClick={() => void onCopyInviteLink()} className="accent-action rounded-full px-5 py-3 text-sm font-bold">{linkCopied ? "Copied" : "Copy invite link"}</button>
+            </div>
+          </section>
+        </div>
       )}
     </main>
   );

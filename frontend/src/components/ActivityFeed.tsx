@@ -9,6 +9,7 @@ import {
 type ActivityFeedProps = {
   group: ParrlyGroup;
   working: boolean;
+  readOnly?: boolean;
   onEdit: (transaction: ParrlyTransaction) => void;
   onDelete: (transaction: ParrlyTransaction) => void;
 };
@@ -23,7 +24,7 @@ function allocationNames(
     .join(", ");
 }
 
-export function ActivityFeed({ group, working, onEdit, onDelete }: ActivityFeedProps) {
+export function ActivityFeed({ group, working, readOnly = false, onEdit, onDelete }: ActivityFeedProps) {
   return (
     <section className="surface-panel mt-5 rounded-[24px] p-5 sm:p-7">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -69,14 +70,14 @@ export function ActivityFeed({ group, working, onEdit, onDelete }: ActivityFeedP
                 </div>
                 <div className="flex items-center gap-4">
                   <span className="money-amount text-sm font-black">{formatMoney(transaction.amount_minor, transaction.currency)}</span>
-                  <div className="flex gap-2">
+                  {!readOnly && <div className="flex gap-2">
                     <button disabled={working} onClick={() => onEdit(transaction)} className="rounded-full border border-[#dfe1da] px-3 py-1.5 text-xs font-bold disabled:opacity-50">
                       Edit
                     </button>
                     <button disabled={working} onClick={() => onDelete(transaction)} className="rounded-full border border-[#f1c0b4] px-3 py-1.5 text-xs font-bold text-[#9b422e] disabled:opacity-50">
                       Delete
                     </button>
-                  </div>
+                  </div>}
                 </div>
               </article>
             );

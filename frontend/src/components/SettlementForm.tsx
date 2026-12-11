@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import {
+  currencyFractionDigits,
   formatMoney,
   parseMoneyToMinorUnits,
   parrlyApi,
@@ -12,15 +13,29 @@ import { OfflineQueuedError } from "@/lib/offlineQueue";
 
 type SettlementFormProps = {
   group: ParrlyGroup;
+  initialPayment?: {
+    fromMemberId: string;
+    toMemberId: string;
+    amountMinor: number;
+  };
   onCancel: () => void;
   onSaved: () => Promise<void>;
 };
 
-export function SettlementForm({ group, onCancel, onSaved }: SettlementFormProps) {
-  const [fromMemberId, setFromMemberId] = useState(group.members[0]?.id ?? "");
-  const [toMemberId, setToMemberId] = useState(group.members[1]?.id ?? "");
-  const [amount, setAmount] = useState("");
-  const [description, setDescription] = useState("Payment");
+function amountInputFromMinor(amountMinor: number, currency: string): string {
+  const digits = currencyFractionDigits(currency);
+  const factor = 10 ** digits;
+  const whole = Math.floor(amountMinor / factor);
+  if (digits === 0) return String(whole);
+  const fraction = String(amountMinor % factor).padStart(digits, "0");
+  return `${whole}.${fraction}`;
+}
+
+export function SettlementForm({ group, initialPayment, onCancel, onSaved }: SettlementFormProps) {
+  const [fromMemberId, setFromMemberId] = useState(initialPayment?.fromMemberId ?? group.members[0]?.id ?? "");
+  const [toMemberId, setToMemberId] = useState(initialPayment?.toMemberId ?? group.members[1]?.id ?? "");
+  const [amount, setAmount] = useState(initialPayment ? amountInputFromMinor(initialPayment.amountMinor, group.base_currency) : "");
+  const [description, setDescription] = useState(initialPayment ? "Suggested settlement" : "Payment");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 

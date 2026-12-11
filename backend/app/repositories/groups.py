@@ -153,6 +153,11 @@ def _require_group(session: Session, group_id: str) -> Group:
     return group
 
 
+def _require_active_group(group: Group) -> None:
+    if group.archived:
+        raise RepositoryError("This group is archived and read-only")
+
+
 def _require_members(session: Session, group_id: str, member_ids: set[str]) -> None:
     found = set(
         session.scalars(
@@ -190,6 +195,78 @@ def create_group(
     return group
 
 
+def update_group_settings(
+    session: Session,
+    group_id: str,
+    *,
+    base_currency: str | None = None,
+    accent_color: str | None = None,
+) -> Group:
+    if base_currency is None and accent_color is None:
+        raise RepositoryError("At least one group setting must be provided")
+    normalized_currency = _currency(base_currency, "Base currency") if base_currency else None
+    normalized_accent = _accent_color(accent_color) if accent_color else None
+    with _atomic(session):
+        group = _require_group(session, group_id)
+        _require_active_group(group)
+        if normalized_currency and normalized_currency != group.base_currency:
+            has_transactions = session.scalar(
+                select(Transaction.id)
+                .where(Transaction.group_id == group_id)
+                .limit(1)
+            )
+            if has_transactions:
+                raise RepositoryError(
+                    "Base currency cannot change after transactions have been recorded"
+                )
+            group.base_currency = normalized_currency
+        if normalized_accent:
+            group.accent_color = normalized_accent
+        session.flush()
+    return group
+
+
+def archive_group(session: Session, group_id: str) -> Group:
+    with _atomic(session):
+        group = _require_group(session, group_id)
+        group.archived = True
+        session.flush()
+    return group
+
+
+def clone_group(
+    session: Session,
+    group_id: str,
+    name: str | None = None,
+) -> Group:
+    with _atomic(session):
+        source = _require_group(session, group_id)
+        _require_active_group(source)
+        source_members = session.scalars(
+            select(Member)
+            .where(Member.group_id == group_id)
+            .order_by(Member.created_at, Member.id)
+        ).all()
+        clone_name = _required_text(name or f"{source.name} (new trip)", "Group name", 120)
+        clone = Group(
+            name=clone_name,
+            base_currency=source.base_currency,
+            accent_color=source.accent_color,
+        )
+        session.add(clone)
+        session.flush()
+        session.add_all(
+            Member(
+                group_id=clone.id,
+                display_name=member.display_name,
+                joined_via="manual",
+            )
+            for member in source_members
+        )
+        session.flush()
+    return clone
+
+
 def add_member(
     session: Session,
     group_id: str,
@@ -204,7 +281,8 @@ def add_member(
     if claimed_user_id is not None:
         claimed_user_id = _required_text(claimed_user_id, "Claimed user ID", 255)
     with _atomic(session):
-        _require_group(session, group_id)
+        group = _require_group(session, group_id)
+        _require_active_group(group)
         member = Member(
             group_id=group_id,
             display_name=display_name,
@@ -230,6 +308,7 @@ def rename_member(
         )
         if member is None:
             raise RepositoryError(f"Member not found in group: {member_id}")
+        _require_active_group(member.group)
         member.display_name = display_name
         session.flush()
     return member
@@ -275,6 +354,7 @@ def create_transaction(
 
     with _atomic(session):
         group = _require_group(session, group_id)
+        _require_active_group(group)
         if currency != group.base_currency and not exchange_rate_override:
             raise RepositoryError("Non-base currency transactions require a manual exchange rate")
         if client_id:
@@ -384,6 +464,7 @@ def edit_transaction(
         if transaction is None:
             raise RepositoryError(f"Transaction not found in group: {transaction_id}")
         group = _require_group(session, group_id)
+        _require_active_group(group)
         if currency != group.base_currency and not exchange_rate_override:
             raise RepositoryError("Non-base currency transactions require a manual exchange rate")
         _require_members(session, group_id, set(payers) | set(shares))
@@ -430,6 +511,7 @@ def delete_transaction(session: Session, group_id: str, transaction_id: str) -> 
         )
         if transaction is None:
             raise RepositoryError(f"Transaction not found in group: {transaction_id}")
+        _require_active_group(_require_group(session, group_id))
         session.delete(transaction)
         session.flush()
 

@@ -49,6 +49,9 @@ class Group(Base):
     accent_color: Mapped[str] = mapped_column(
         String(12), nullable=False, default="forest", server_default="'forest'"
     )
+    archived: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default=false()
+    )
     share_token: Mapped[str] = mapped_column(
         String(64), nullable=False, unique=True, default=lambda: token_urlsafe(32)
     )

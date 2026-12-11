@@ -49,6 +49,7 @@ export interface ParrlyGroup {
   name: string;
   base_currency: string;
   accent_color: ParrlyAccent;
+  archived: boolean;
   share_token: string;
   members: ParrlyMember[];
   transactions: ParrlyTransaction[];
@@ -121,6 +122,23 @@ export const parrlyApi = {
         base_currency: baseCurrency,
         accent_color: accentColor,
       }),
+    }),
+  updateGroupSettings: (
+    groupId: string,
+    settings: { base_currency?: string; accent_color?: ParrlyAccent },
+  ) =>
+    request<Pick<ParrlyGroup, "id" | "base_currency" | "accent_color" | "archived">>(
+      `/api/groups/${groupId}`,
+      { method: "PATCH", body: JSON.stringify(settings) },
+    ),
+  archiveGroup: (groupId: string) =>
+    request<{ id: string; archived: boolean }>(`/api/groups/${groupId}/archive`, {
+      method: "POST",
+    }),
+  cloneGroup: (groupId: string, name?: string) =>
+    request<ParrlyGroup>(`/api/groups/${groupId}/clone`, {
+      method: "POST",
+      body: JSON.stringify(name ? { name } : {}),
     }),
   addMember: (groupId: string, displayName: string) =>
     request<ParrlyMember>(`/api/groups/${groupId}/members`, {
