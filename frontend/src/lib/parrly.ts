@@ -98,11 +98,49 @@ export const parrlyApi = {
       method: "POST",
       body: JSON.stringify(transaction),
     }),
+  updateTransaction: (
+    groupId: string,
+    transactionId: string,
+    transaction: {
+      transaction_type: ParrlyTransaction["transaction_type"];
+      description: string;
+      amount_minor: number;
+      currency: string;
+      payer_allocations: Record<string, number>;
+      share_allocations: Record<string, number>;
+    },
+  ) =>
+    request<ParrlyTransaction>(`/api/groups/${groupId}/transactions/${transactionId}`, {
+      method: "PUT",
+      body: JSON.stringify(transaction),
+    }),
 };
 
-export function formatMoney(amountMinor: number, currency: string): string {
+export function currencyFractionDigits(currency: string): number {
   return new Intl.NumberFormat(undefined, {
     style: "currency",
     currency,
-  }).format(amountMinor / 100);
+  }).resolvedOptions().maximumFractionDigits ?? 2;
+}
+
+export function formatMoney(amountMinor: number, currency: string): string {
+  const fractionDigits = currencyFractionDigits(currency);
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+  }).format(amountMinor / 10 ** fractionDigits);
+}
+
+export function parseMoneyToMinorUnits(value: string, currency: string): number | null {
+  const fractionDigits = currencyFractionDigits(currency);
+  const expression = fractionDigits === 0
+    ? /^(?:0|[1-9]\d*)$/
+    : new RegExp(`^(?:0|[1-9]\\d*)(?:\\.\\d{0,${fractionDigits}})?$`);
+  if (!expression.test(value)) return null;
+
+  const [whole, fraction = ""] = value.split(".");
+  const minorUnits = BigInt(whole) * 10n ** BigInt(fractionDigits)
+    + BigInt((fraction + "0".repeat(fractionDigits)).slice(0, fractionDigits) || "0");
+  if (minorUnits > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(minorUnits);
 }

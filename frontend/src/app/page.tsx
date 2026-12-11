@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
+import { ExpenseForm } from "@/components/ExpenseForm";
 import {
   formatMoney,
   parrlyApi,
@@ -18,6 +19,7 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const [expenseFormOpen, setExpenseFormOpen] = useState(false);
 
   const refreshGroup = useCallback(async (groupId: string) => {
     const updated = await parrlyApi.getGroup(groupId);
@@ -163,6 +165,15 @@ export default function Home() {
                 <p className="mt-1 text-2xl font-black">{formatMoney(group.total_spent_minor, group.base_currency)}</p>
               </div>
             </div>
+            <div className="mt-5 flex justify-end">
+              <button
+                disabled={!group.members.length}
+                onClick={() => setExpenseFormOpen(true)}
+                className="rounded-full bg-[#235c52] px-5 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                + Add expense
+              </button>
+            </div>
 
             <div className="mt-8 grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
               <article className="rounded-[24px] border border-[#e1e3dc] bg-white p-5 sm:p-7">
@@ -230,6 +241,16 @@ export default function Home() {
           </section>
         )}
       </div>
+      {group && expenseFormOpen && (
+        <ExpenseForm
+          group={group}
+          onCancel={() => setExpenseFormOpen(false)}
+          onSaved={async () => {
+            await refreshGroup(group.id);
+            setExpenseFormOpen(false);
+          }}
+        />
+      )}
     </main>
   );
 }

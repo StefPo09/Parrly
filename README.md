@@ -10,9 +10,10 @@ Parrly is a group-expense tracking application for trips, roommates, couples, an
 - SQLAlchemy persistence models and an initial Alembic migration for groups, members, transactions, payers, and shares.
 - Repository functions for group creation, adding/renaming members, transaction create/edit/delete, and group balance reads.
 - A group dashboard with total spend, member net balances, suggested settlements, and a working “Mark as paid” action.
+- An expense form with single or multiple equal payers, selectable sharers, equal/exact/weighted splits, and a live remainder preview.
 - FastAPI endpoints for group, member, transaction, split, and balance operations.
 
-Expense entry, activity history, invite-link onboarding, authentication, and live exchange-rate lookup are still being built.
+Activity history, invite-link onboarding, authentication, and live exchange-rate lookup are still being built.
 
 ## Project structure
 
@@ -32,6 +33,7 @@ Expense entry, activity history, invite-link onboarding, authentication, and liv
 └── frontend/
     └── src/
         ├── app/                # Next.js App Router UI
+        ├── components/         # Expense entry and reusable UI
         ├── core/               # TypeScript split and settlement engines/tests
         └── lib/                # Frontend API client
 ```
@@ -83,11 +85,11 @@ cd backend
 py -m pytest
 ```
 
-Run the settlement unit tests from the frontend directory:
+Run the frontend core unit tests from the frontend directory:
 
 ```powershell
 cd frontend
-npx --yes tsx --test src/core/settle.test.ts
+npx --yes tsx --test src/core/splits.test.ts src/core/settle.test.ts
 ```
 
 Run the frontend production build:

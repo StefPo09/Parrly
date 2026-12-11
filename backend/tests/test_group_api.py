@@ -117,3 +117,48 @@ def test_group_transaction_endpoint_rejects_bad_allocation_total(client: TestCli
         },
     )
     assert response.status_code == 422
+
+
+def test_expense_can_be_edited_and_deleted_through_api(client: TestClient):
+    group = client.post("/api/groups", json={"name": "Editing"}).json()
+    members = [
+        client.post(
+            f"/api/groups/{group['id']}/members",
+            json={"display_name": name},
+        ).json()
+        for name in ("Alex", "Blair")
+    ]
+    transaction = client.post(
+        f"/api/groups/{group['id']}/transactions",
+        json={
+            "transaction_type": "expense",
+            "description": "Original",
+            "amount_minor": 500,
+            "currency": "USD",
+            "payer_allocations": {members[0]["id"]: 500},
+            "share_allocations": {members[0]["id"]: 250, members[1]["id"]: 250},
+        },
+    ).json()
+
+    updated = client.put(
+        f"/api/groups/{group['id']}/transactions/{transaction['id']}",
+        json={
+            "transaction_type": "expense",
+            "description": "Corrected",
+            "amount_minor": 600,
+            "currency": "USD",
+            "payer_allocations": {members[1]["id"]: 600},
+            "share_allocations": {members[0]["id"]: 300, members[1]["id"]: 300},
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["description"] == "Corrected"
+    assert updated.json()["payer_allocations"] == [
+        {"member_id": members[1]["id"], "amount_minor": 600}
+    ]
+
+    deleted = client.delete(
+        f"/api/groups/{group['id']}/transactions/{transaction['id']}"
+    )
+    assert deleted.status_code == 204
+    assert client.get(f"/api/groups/{group['id']}").json()["transactions"] == []
