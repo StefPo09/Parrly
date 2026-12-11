@@ -269,6 +269,50 @@ def test_group_hub_settings_clone_and_archive_flow(client: TestClient):
     assert "archived" in rejected_member.json()["detail"].lower()
 
 
+def test_member_can_be_removed_only_before_transaction_history(client: TestClient):
+    group = client.post("/api/groups", json={"name": "Member lifecycle"}).json()
+    alex = client.post(
+        f"/api/groups/{group['id']}/members",
+        json={"display_name": "Alex"},
+    ).json()
+    blair = client.post(
+        f"/api/groups/{group['id']}/members",
+        json={"display_name": "Blair"},
+    ).json()
+    checklist = client.post(
+        f"/api/groups/{group['id']}/checklist-items",
+        json={
+            "title": "Bring a charger",
+            "category": "gear",
+            "assignee_id": blair["id"],
+        },
+    )
+    assert checklist.status_code == 201
+
+    assert client.delete(
+        f"/api/groups/{group['id']}/members/{blair['id']}",
+    ).status_code == 204
+    after_remove = client.get(f"/api/groups/{group['id']}").json()
+    assert [member["id"] for member in after_remove["members"]] == [alex["id"]]
+    assert after_remove["checklist_items"][0]["assignee_id"] is None
+
+    expense = client.post(
+        f"/api/groups/{group['id']}/transactions",
+        json={
+            "transaction_type": "expense",
+            "description": "Lunch",
+            "amount_minor": 500,
+            "currency": "USD",
+            "payer_allocations": {alex["id"]: 500},
+            "share_allocations": {alex["id"]: 500},
+        },
+    )
+    assert expense.status_code == 201
+    blocked = client.delete(f"/api/groups/{group['id']}/members/{alex['id']}")
+    assert blocked.status_code == 409
+    assert "history" in blocked.json()["detail"].lower()
+
+
 def test_group_base_currency_cannot_change_after_transaction(client: TestClient):
     group = client.post("/api/groups", json={"name": "Currency lock"}).json()
     member = client.post(

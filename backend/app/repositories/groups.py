@@ -606,6 +606,30 @@ def rename_member(
     return member
 
 
+def delete_member(session: Session, group_id: str, member_id: str) -> None:
+    with _atomic(session):
+        member = session.scalar(
+            select(Member).where(Member.group_id == group_id, Member.id == member_id)
+        )
+        if member is None:
+            raise RepositoryError(f"Member not found in group: {member_id}")
+        _require_active_group(member.group)
+        has_payments = session.scalar(
+            select(TransactionPayer.transaction_id)
+            .where(TransactionPayer.member_id == member_id)
+            .limit(1)
+        )
+        has_shares = session.scalar(
+            select(TransactionShare.transaction_id)
+            .where(TransactionShare.member_id == member_id)
+            .limit(1)
+        )
+        if has_payments or has_shares:
+            raise RepositoryError("Cannot remove a member with transaction history")
+        session.delete(member)
+        session.flush()
+
+
 def create_transaction(
     session: Session,
     group_id: str,

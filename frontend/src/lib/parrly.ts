@@ -195,6 +195,10 @@ export const parrlyApi = {
       method: "POST",
       body: JSON.stringify({ display_name: displayName }),
     }),
+  deleteMember: (groupId: string, memberId: string) =>
+    request<void>(`/api/groups/${groupId}/members/${memberId}`, {
+      method: "DELETE",
+    }),
   createChecklistItem: (
     groupId: string,
     item: { title: string; category: ParrlyChecklistCategory; assignee_id: string | null; client_id?: string },

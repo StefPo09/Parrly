@@ -26,6 +26,7 @@ from ..repositories import (
     delete_transaction,
     delete_checklist_item,
     delete_group_note,
+    delete_member,
     edit_transaction,
     fetch_group_balances,
     fetch_group_total_spent,
@@ -204,7 +205,7 @@ def _raise_repository_error(error: RepositoryError) -> None:
     message = str(error).lower()
     code = (
         404 if "not found" in message
-        else 409 if "cannot change" in message or "archived" in message or "changed since" in message or "already used" in message
+        else 409 if "cannot change" in message or "cannot remove" in message or "archived" in message or "changed since" in message or "already used" in message
         else 422
     )
     raise HTTPException(status_code=code, detail=str(error)) from error
@@ -592,6 +593,23 @@ def patch_member(
     except RepositoryError as error:
         _raise_repository_error(error)
     return _member_json(member)
+
+
+@router.delete(
+    "/groups/{group_id}/members/{member_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_group_access)],
+)
+def remove_member(
+    group_id: str,
+    member_id: str,
+    session: Session = Depends(get_db),
+):
+    try:
+        delete_member(session, group_id, member_id)
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
