@@ -15,6 +15,7 @@ import {
   type ParrlyGroup,
   type ParrlyTransaction,
 } from "@/lib/parrly";
+import { OfflineQueuedError } from "@/lib/offlineQueue";
 
 type ExpenseFormProps = {
   group: ParrlyGroup;
@@ -165,6 +166,10 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
       }
       await onSaved();
     } catch (cause) {
+      if (cause instanceof OfflineQueuedError) {
+        onCancel();
+        return;
+      }
       setError(cause instanceof Error ? cause.message : "Unable to save this expense.");
     } finally {
       setSubmitting(false);

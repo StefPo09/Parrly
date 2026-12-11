@@ -155,6 +155,35 @@ def test_non_base_expense_persists_manual_exchange_rate(client: TestClient):
     assert rejected.status_code == 422
 
 
+def test_client_id_makes_transaction_creation_idempotent(client: TestClient):
+    group = client.post("/api/groups", json={"name": "Offline trip"}).json()
+    member = client.post(
+        f"/api/groups/{group['id']}/members",
+        json={"display_name": "Alex"},
+    ).json()
+    payload = {
+        "client_id": "d49723b4-9a7a-4a2d-b3c4-b96c3e58dc72",
+        "transaction_type": "expense",
+        "description": "Train",
+        "amount_minor": 800,
+        "currency": "USD",
+        "payer_allocations": {member["id"]: 800},
+        "share_allocations": {member["id"]: 800},
+    }
+
+    first = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+    retry = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+    changed = client.post(
+        f"/api/groups/{group['id']}/transactions",
+        json={**payload, "description": "Different transaction"},
+    )
+
+    assert first.status_code == retry.status_code == 201
+    assert retry.json()["id"] == first.json()["id"] == payload["client_id"]
+    assert changed.status_code == 422
+    assert len(client.get(f"/api/groups/{group['id']}").json()["transactions"]) == 1
+
+
 def test_expense_can_be_edited_and_deleted_through_api(client: TestClient):
     group = client.post("/api/groups", json={"name": "Editing"}).json()
     members = [

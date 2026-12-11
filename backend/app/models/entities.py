@@ -117,6 +117,7 @@ class Transaction(Base):
             name="ck_transactions_exchange_rate_override",
         ),
         UniqueConstraint("id", "group_id", name="uq_transactions_id_group_id"),
+        UniqueConstraint("group_id", "client_id", name="uq_transactions_group_client_id"),
         Index("ix_transactions_group_date", "group_id", "occurred_at"),
     )
 
@@ -136,6 +137,7 @@ class Transaction(Base):
     exchange_rate_override: Mapped[bool] = mapped_column(
         nullable=False, default=False, server_default=false()
     )
+    client_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )

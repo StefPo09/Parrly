@@ -1,3 +1,8 @@
+import {
+  OfflineQueuedError,
+  queueOfflineMutation,
+} from "@/lib/offlineQueue";
+
 export interface ParrlyMember {
   id: string;
   display_name: string;
@@ -45,6 +50,12 @@ export interface ParrlyGroup {
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8001";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const canQueue = isTransactionMutation(path, method);
+  if (canQueue && typeof navigator !== "undefined" && !navigator.onLine) {
+    await queueOfflineMutation(path, method, init?.body?.toString());
+    throw new OfflineQueuedError();
+  }
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -55,6 +66,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       },
     });
   } catch {
+    if (canQueue) {
+      await queueOfflineMutation(path, method, init?.body?.toString());
+      throw new OfflineQueuedError();
+    }
     throw new Error(`Can't reach Parrly's API at ${API_BASE}. Check that the backend is running at this address.`);
   }
 
@@ -70,6 +85,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+function isTransactionMutation(path: string, method: string): boolean {
+  return method !== "GET"
+    && /^\/api\/groups\/[^/]+\/transactions(?:\/[^/]+)?$/.test(path);
 }
 
 export const parrlyApi = {
@@ -108,7 +128,7 @@ export const parrlyApi = {
   ) =>
     request<ParrlyTransaction>(`/api/groups/${groupId}/transactions`, {
       method: "POST",
-      body: JSON.stringify(transaction),
+      body: JSON.stringify({ ...transaction, client_id: crypto.randomUUID() }),
     }),
   updateTransaction: (
     groupId: string,

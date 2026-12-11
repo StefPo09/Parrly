@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
 from typing import Literal
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -91,6 +92,15 @@ def _validate_rate(exchange_rate_snapshot: Decimal | int | float | str) -> Decim
     if quantized != rate:
         raise RepositoryError("Exchange rate supports at most 10 decimal places")
     return quantized
+
+
+def _validate_client_id(client_id: str | None) -> str | None:
+    if client_id is None:
+        return None
+    try:
+        return str(UUID(client_id))
+    except (AttributeError, TypeError, ValueError) as error:
+        raise RepositoryError("Client transaction ID must be a UUID") from error
 
 
 def _validate_transaction(
@@ -222,6 +232,7 @@ def create_transaction(
     share_allocations: AllocationMap,
     exchange_rate_snapshot: Decimal | int | float | str = Decimal("1"),
     exchange_rate_override: bool = False,
+    client_id: str | None = None,
     occurred_at: datetime | None = None,
 ) -> Transaction:
     (
@@ -245,13 +256,39 @@ def create_transaction(
     )
     if occurred_at is not None and not isinstance(occurred_at, datetime):
         raise RepositoryError("Transaction date must be a datetime")
+    client_id = _validate_client_id(client_id)
 
     with _atomic(session):
         group = _require_group(session, group_id)
         if currency != group.base_currency and not exchange_rate_override:
             raise RepositoryError("Non-base currency transactions require a manual exchange rate")
+        if client_id:
+            existing = session.scalar(
+                select(Transaction)
+                .where(Transaction.group_id == group_id, Transaction.client_id == client_id)
+                .options(
+                    selectinload(Transaction.payers),
+                    selectinload(Transaction.shares),
+                )
+            )
+            if existing is not None:
+                same_request = (
+                    existing.transaction_type == transaction_type
+                    and existing.description == description
+                    and existing.amount_minor == amount_minor
+                    and existing.currency == currency
+                    and existing.exchange_rate_snapshot == exchange_rate_snapshot
+                    and existing.exchange_rate_override == exchange_rate_override
+                    and {payer.member_id: payer.amount_minor for payer in existing.payers} == payers
+                    and {share.member_id: share.amount_minor for share in existing.shares} == shares
+                )
+                if not same_request:
+                    raise RepositoryError("Client transaction ID was already used for different data")
+                return existing
         _require_members(session, group_id, set(payers) | set(shares))
         transaction = Transaction(
+            id=client_id,
+            client_id=client_id,
             group_id=group_id,
             transaction_type=transaction_type,
             description=description,

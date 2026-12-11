@@ -8,6 +8,7 @@ import {
   parrlyApi,
   type ParrlyGroup,
 } from "@/lib/parrly";
+import { OfflineQueuedError } from "@/lib/offlineQueue";
 
 type SettlementFormProps = {
   group: ParrlyGroup;
@@ -50,6 +51,10 @@ export function SettlementForm({ group, onCancel, onSaved }: SettlementFormProps
       });
       await onSaved();
     } catch (cause) {
+      if (cause instanceof OfflineQueuedError) {
+        onCancel();
+        return;
+      }
       setError(cause instanceof Error ? cause.message : "Unable to record this payment.");
     } finally {
       setSaving(false);

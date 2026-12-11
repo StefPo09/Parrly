@@ -1,11 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 import { ExpenseForm } from "@/components/ExpenseForm";
 import { ActivityFeed } from "@/components/ActivityFeed";
 import { SettlementForm } from "@/components/SettlementForm";
+import {
+  OfflineQueuedError,
+  getOfflineSyncState,
+  subscribeOfflineSync,
+  syncOfflineMutations,
+  type OfflineSyncState,
+} from "@/lib/offlineQueue";
 import {
   formatMoney,
   parrlyApi,
@@ -26,28 +33,81 @@ export default function Home() {
   const [editingTransaction, setEditingTransaction] = useState<ParrlyTransaction | undefined>();
   const [settlementFormOpen, setSettlementFormOpen] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [offlineState, setOfflineState] = useState<OfflineSyncState>({
+    pending: 0,
+    syncing: false,
+    error: null,
+  });
+  const previousPending = useRef(0);
 
   const refreshGroup = useCallback(async (groupId: string) => {
     const updated = await parrlyApi.getGroup(groupId);
     setGroup(updated);
     window.localStorage.setItem("parrly.groupId", updated.id);
+    window.localStorage.setItem(`parrly.group.${updated.id}`, JSON.stringify(updated));
   }, []);
 
   useEffect(() => {
+    let active = true;
+    const applyOfflineState = (state: OfflineSyncState) => {
+      if (!active) return;
+      setOfflineState(state);
+      if (previousPending.current > 0 && state.pending === 0) {
+        const groupId = window.localStorage.getItem("parrly.groupId");
+        if (groupId) {
+          void refreshGroup(groupId).catch((cause: unknown) => {
+            setError(cause instanceof Error ? cause.message : "Unable to refresh after syncing.");
+          });
+        }
+      }
+      previousPending.current = state.pending;
+    };
+    const unsubscribe = subscribeOfflineSync(applyOfflineState);
+    const onOnline = () => {
+      void syncOfflineMutations();
+    };
+    window.addEventListener("online", onOnline);
+    void getOfflineSyncState().then(applyOfflineState).catch((cause: unknown) => {
+      setOfflineState({
+        pending: 0,
+        syncing: false,
+        error: cause instanceof Error ? cause.message : "Offline storage is unavailable.",
+      });
+    });
+    void syncOfflineMutations();
+
     Promise.resolve()
       .then(() => {
         const groupId = window.localStorage.getItem("parrly.groupId");
-        return groupId ? parrlyApi.getGroup(groupId) : null;
+        if (!groupId) return null;
+        return parrlyApi.getGroup(groupId).catch((cause: unknown) => {
+          const cached = window.localStorage.getItem(`parrly.group.${groupId}`);
+          if (!cached) throw cause;
+          try {
+            const snapshot = JSON.parse(cached) as ParrlyGroup;
+            setError("Offline: showing the last saved group snapshot. Changes will sync when reconnected.");
+            return snapshot;
+          } catch {
+            throw new Error("The saved offline group snapshot is unreadable. Reconnect to load the latest data.");
+          }
+        });
       })
       .then((loadedGroup) => {
-        if (loadedGroup) setGroup(loadedGroup);
+        if (loadedGroup) {
+          setGroup(loadedGroup);
+          window.localStorage.setItem(`parrly.group.${loadedGroup.id}`, JSON.stringify(loadedGroup));
+        }
       })
       .catch((cause: unknown) => {
         setError(cause instanceof Error ? cause.message : "Unable to load this group.");
-        window.localStorage.removeItem("parrly.groupId");
       })
       .finally(() => setLoading(false));
-  }, []);
+    return () => {
+      active = false;
+      unsubscribe();
+      window.removeEventListener("online", onOnline);
+    };
+  }, [refreshGroup]);
 
   const memberNames = useMemo(
     () => new Map(group?.members.map((member) => [member.id, member.display_name]) ?? []),
@@ -107,7 +167,9 @@ export default function Home() {
       });
       await refreshGroup(group.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to record settlement.");
+      if (!(cause instanceof OfflineQueuedError)) {
+        setError(cause instanceof Error ? cause.message : "Unable to record settlement.");
+      }
     } finally {
       setWorking(false);
     }
@@ -121,7 +183,9 @@ export default function Home() {
       await parrlyApi.deleteTransaction(group.id, transaction.id);
       await refreshGroup(group.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to delete this transaction.");
+      if (!(cause instanceof OfflineQueuedError)) {
+        setError(cause instanceof Error ? cause.message : "Unable to delete this transaction.");
+      }
     } finally {
       setWorking(false);
     }
@@ -173,6 +237,20 @@ export default function Home() {
         {error && (
           <div role="alert" className="mb-5 rounded-2xl border border-[#f1c0b4] bg-[#fff0ec] px-4 py-3 text-sm font-semibold text-[#9b422e]">
             {error}
+          </div>
+        )}
+        {(offlineState.pending > 0 || offlineState.error) && (
+          <div
+            role={offlineState.error ? "alert" : "status"}
+            className={`mb-5 rounded-2xl border px-4 py-3 text-sm font-semibold ${offlineState.error ? "border-[#f1c0b4] bg-[#fff0ec] text-[#9b422e]" : "border-[#cbdacb] bg-[#edf2e9] text-[#235c52]"}`}
+          >
+            {offlineState.syncing
+              ? `Syncing ${offlineState.pending} saved change${offlineState.pending === 1 ? "" : "s"}…`
+              : offlineState.error
+                ? offlineState.pending > 0
+                  ? `${offlineState.error} ${offlineState.pending} change${offlineState.pending === 1 ? "" : "s"} remain saved on this device.`
+                  : offlineState.error
+                : `${offlineState.pending} change${offlineState.pending === 1 ? "" : "s"} saved on this device and waiting to sync.`}
           </div>
         )}
 
