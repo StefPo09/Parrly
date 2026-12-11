@@ -82,6 +82,7 @@ export interface ParrlyGroup {
   accent_color: ParrlyAccent;
   archived: boolean;
   share_token: string;
+  access_token?: string | null;
   members: ParrlyMember[];
   checklist_items: ParrlyChecklistItem[];
   notes: ParrlyGroupNote[];
@@ -106,6 +107,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: {
         "Content-Type": "application/json",
+        ...groupAuthorizationHeader(path),
         ...init?.headers,
       },
     });
@@ -115,6 +117,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       throw new OfflineQueuedError();
     }
     throw new Error(`Can't reach Parrly's API at ${API_BASE}. Check that the backend is running at this address.`);
+  }
+
+  function groupAuthorizationHeader(path: string): Record<string, string> {
+    if (typeof window === "undefined") return {};
+    const match = /^\/api\/groups\/([^/]+)/.exec(path);
+    if (!match) return {};
+    const credential = window.localStorage.getItem(`parrly.access.${match[1]}`);
+    return credential ? { Authorization: `Bearer ${credential}` } : {};
   }
 
   if (!response.ok) {
@@ -138,9 +148,14 @@ function isTransactionMutation(path: string, method: string): boolean {
 
 export const parrlyApi = {
   getGroup: (groupId: string) => request<ParrlyGroup>(`/api/groups/${groupId}`),
+  claimGroupAccess: (shareToken: string) =>
+    request<{ group_id: string; share_token: string; access_token: string }>(
+      `/api/share/${shareToken}/claim`,
+      { method: "POST" },
+    ),
   getInvite: (shareToken: string) => request<ParrlyGroup>(`/api/share/${shareToken}`),
   joinInvite: (shareToken: string, displayName: string) =>
-    request<{ group_id: string; group_name: string; member: ParrlyMember }>(
+    request<{ group_id: string; group_name: string; member: ParrlyMember; access_token: string }>(
       `/api/share/${shareToken}/members`,
       {
         method: "POST",
@@ -166,6 +181,10 @@ export const parrlyApi = {
     ),
   archiveGroup: (groupId: string) =>
     request<{ id: string; archived: boolean }>(`/api/groups/${groupId}/archive`, {
+      method: "POST",
+    }),
+  rotateInvite: (groupId: string) =>
+    request<{ id: string; share_token: string }>(`/api/groups/${groupId}/invite/rotate`, {
       method: "POST",
     }),
   cloneGroup: (groupId: string, name?: string) =>

@@ -4,10 +4,12 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_FLOOR, ROUND_HALF_UP
+from hashlib import sha256
+from secrets import token_urlsafe
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
 from ..models import ChecklistItem, Group, GroupNote, Member, Transaction, TransactionPayer, TransactionShare
@@ -192,13 +194,53 @@ def create_group(
     name = _required_text(name, "Group name", 120)
     base_currency = _currency(base_currency, "Base currency")
     accent_color = _accent_color(accent_color)
+    access_token = token_urlsafe(32)
     with _atomic(session):
         group = Group(
             name=name,
             base_currency=base_currency,
             accent_color=accent_color,
+            access_token_hash=sha256(access_token.encode("utf-8")).hexdigest(),
         )
         session.add(group)
+        session.flush()
+    group._initial_access_token = access_token
+    return group
+
+
+def claim_group_access(
+    session: Session,
+    share_token: str,
+) -> tuple[Group, str]:
+    access_token = token_urlsafe(32)
+    next_share_token = token_urlsafe(32)
+    access_hash = sha256(access_token.encode("utf-8")).hexdigest()
+    with _atomic(session):
+        claimed = session.execute(
+            update(Group)
+            .where(
+                Group.share_token == share_token,
+                Group.access_token_hash.is_(None),
+            )
+            .values(
+                access_token_hash=access_hash,
+                share_token=next_share_token,
+            )
+        )
+        if claimed.rowcount != 1:
+            raise RepositoryError("Invite link not found or access has already been claimed")
+        group = session.scalar(select(Group).where(Group.share_token == next_share_token))
+        if group is None:
+            raise RepositoryError("Group was not available after claiming access")
+        session.flush()
+    return group, access_token
+
+
+def rotate_group_share_token(session: Session, group_id: str) -> Group:
+    with _atomic(session):
+        group = _require_group(session, group_id)
+        _require_active_group(group)
+        group.share_token = token_urlsafe(32)
         session.flush()
     return group
 
@@ -256,10 +298,12 @@ def clone_group(
             .order_by(Member.created_at, Member.id)
         ).all()
         clone_name = _required_text(name or f"{source.name} (new trip)", "Group name", 120)
+        access_token = token_urlsafe(32)
         clone = Group(
             name=clone_name,
             base_currency=source.base_currency,
             accent_color=source.accent_color,
+            access_token_hash=sha256(access_token.encode("utf-8")).hexdigest(),
         )
         session.add(clone)
         session.flush()
@@ -272,6 +316,7 @@ def clone_group(
             for member in source_members
         )
         session.flush()
+    clone._initial_access_token = access_token
     return clone
 
 
@@ -439,6 +484,7 @@ def add_member(
     *,
     joined_via: Literal["manual", "invite", "link"] = "manual",
     claimed_user_id: str | None = None,
+    access_token_hash: str | None = None,
 ) -> Member:
     display_name = _required_text(display_name, "Member name", 80)
     if joined_via not in {"manual", "invite", "link"}:
@@ -454,6 +500,7 @@ def add_member(
             joined_via=joined_via,
             claimed_user_id=claimed_user_id,
             claimed_at=utc_now() if claimed_user_id else None,
+            access_token_hash=access_token_hash,
         )
         session.add(member)
         session.flush()

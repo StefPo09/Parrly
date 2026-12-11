@@ -37,6 +37,8 @@ def test_schema_has_expected_tables_and_indexes(db_engine):
         "checklist_items",
         "group_notes",
     }
+    assert "access_token_hash" in {column["name"] for column in schema.get_columns("groups")}
+    assert "access_token_hash" in {column["name"] for column in schema.get_columns("members")}
     assert "ix_transactions_group_date" in {
         index["name"] for index in schema.get_indexes("transactions")
     }

@@ -1,9 +1,11 @@
 from datetime import datetime
 from decimal import Decimal
+from hashlib import sha256
+from secrets import compare_digest, token_urlsafe
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -14,6 +16,7 @@ from ..models import ChecklistItem, Group, GroupNote, Member, Transaction
 from ..repositories import (
     RepositoryError,
     add_member,
+    claim_group_access,
     archive_group,
     clone_group,
     create_group,
@@ -27,12 +30,43 @@ from ..repositories import (
     fetch_group_balances,
     fetch_group_total_spent,
     rename_member,
+    rotate_group_share_token,
     update_group_settings,
     update_checklist_item,
     update_group_note,
 )
 
 router = APIRouter(prefix="/api")
+
+
+def require_group_access(
+    group_id: str,
+    authorization: str | None = Header(default=None),
+    session: Session = Depends(get_db),
+) -> None:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="A group access credential is required")
+    token = authorization.removeprefix("Bearer ").strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="A group access credential is required")
+    group = session.get(Group, group_id)
+    if group is None:
+        raise HTTPException(status_code=404, detail="Group not found")
+    token_hash = sha256(token.encode("utf-8")).hexdigest()
+    hashes = [group.access_token_hash] if group.access_token_hash else []
+    hashes.extend(
+        session.scalars(
+            select(Member.access_token_hash).where(
+                Member.group_id == group_id,
+                Member.access_token_hash.is_not(None),
+            )
+        )
+    )
+    if not any(stored and compare_digest(stored, token_hash) for stored in hashes):
+        raise HTTPException(
+            status_code=403,
+            detail="This credential cannot access the group. Join using its current invite link.",
+        )
 
 
 class GroupCreate(BaseModel):
@@ -188,6 +222,7 @@ def post_group(request: GroupCreate, session: Session = Depends(get_db)):
         "accent_color": group.accent_color,
         "archived": group.archived,
         "share_token": group.share_token,
+        "access_token": group._initial_access_token,
         "members": [],
         "checklist_items": [],
         "notes": [],
@@ -198,12 +233,27 @@ def post_group(request: GroupCreate, session: Session = Depends(get_db)):
     }
 
 
+@router.post("/share/{share_token}/claim")
+def post_claim_group_access(share_token: str, session: Session = Depends(get_db)):
+    try:
+        group, access_token = claim_group_access(session, share_token)
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return {
+        "group_id": group.id,
+        "share_token": group.share_token,
+        "access_token": access_token,
+    }
+
+
 @router.get("/share/{share_token}")
 def get_shared_group(share_token: str, session: Session = Depends(get_db)):
     group = session.scalar(select(Group).where(Group.share_token == share_token))
     if group is None:
         raise HTTPException(status_code=404, detail="Invite link not found")
-    return get_group(group.id, session)
+    result = get_group(group.id, session)
+    result["access_token"] = None
+    return result
 
 
 @router.post("/share/{share_token}/members", status_code=status.HTTP_201_CREATED)
@@ -216,11 +266,13 @@ def join_shared_group(
     if group is None:
         raise HTTPException(status_code=404, detail="Invite link not found")
     try:
+        access_token = token_urlsafe(32)
         member = add_member(
             session,
             group.id,
             request.display_name,
             joined_via="link",
+            access_token_hash=sha256(access_token.encode("utf-8")).hexdigest(),
         )
     except RepositoryError as error:
         _raise_repository_error(error)
@@ -228,10 +280,11 @@ def join_shared_group(
         "group_id": group.id,
         "group_name": group.name,
         "member": _member_json(member),
+        "access_token": access_token,
     }
 
 
-@router.get("/groups/{group_id}")
+@router.get("/groups/{group_id}", dependencies=[Depends(require_group_access)])
 def get_group(group_id: str, session: Session = Depends(get_db)):
     group = session.get(Group, group_id)
     if group is None:
@@ -289,7 +342,7 @@ def get_group(group_id: str, session: Session = Depends(get_db)):
     }
 
 
-@router.patch("/groups/{group_id}")
+@router.patch("/groups/{group_id}", dependencies=[Depends(require_group_access)])
 def patch_group(
     group_id: str,
     request: GroupSettingsWrite,
@@ -312,7 +365,7 @@ def patch_group(
     }
 
 
-@router.post("/groups/{group_id}/archive")
+@router.post("/groups/{group_id}/archive", dependencies=[Depends(require_group_access)])
 def post_archive_group(group_id: str, session: Session = Depends(get_db)):
     try:
         group = archive_group(session, group_id)
@@ -321,7 +374,23 @@ def post_archive_group(group_id: str, session: Session = Depends(get_db)):
     return {"id": group.id, "archived": group.archived}
 
 
-@router.post("/groups/{group_id}/clone", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/groups/{group_id}/invite/rotate",
+    dependencies=[Depends(require_group_access)],
+)
+def post_rotate_invite(group_id: str, session: Session = Depends(get_db)):
+    try:
+        group = rotate_group_share_token(session, group_id)
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return {"id": group.id, "share_token": group.share_token}
+
+
+@router.post(
+    "/groups/{group_id}/clone",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_group_access)],
+)
 def post_clone_group(
     group_id: str,
     request: GroupClone,
@@ -331,10 +400,16 @@ def post_clone_group(
         clone = clone_group(session, group_id, request.name)
     except RepositoryError as error:
         _raise_repository_error(error)
-    return get_group(clone.id, session)
+    result = get_group(clone.id, session)
+    result["access_token"] = clone._initial_access_token
+    return result
 
 
-@router.post("/groups/{group_id}/members", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/groups/{group_id}/members",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_group_access)],
+)
 def post_member(
     group_id: str,
     request: MemberCreate,
@@ -355,6 +430,7 @@ def post_member(
 @router.post(
     "/groups/{group_id}/checklist-items",
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_group_access)],
 )
 def post_checklist_item(
     group_id: str,
@@ -378,7 +454,10 @@ def post_checklist_item(
     return _checklist_item_json(item, member_names)
 
 
-@router.patch("/groups/{group_id}/checklist-items/{item_id}")
+@router.patch(
+    "/groups/{group_id}/checklist-items/{item_id}",
+    dependencies=[Depends(require_group_access)],
+)
 def patch_checklist_item(
     group_id: str,
     item_id: str,
@@ -408,6 +487,7 @@ def patch_checklist_item(
 @router.delete(
     "/groups/{group_id}/checklist-items/{item_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_group_access)],
 )
 def remove_checklist_item(
     group_id: str,
@@ -421,7 +501,11 @@ def remove_checklist_item(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/groups/{group_id}/notes", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/groups/{group_id}/notes",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_group_access)],
+)
 def post_group_note(
     group_id: str,
     request: GroupNoteCreate,
@@ -440,7 +524,10 @@ def post_group_note(
     return _group_note_json(note)
 
 
-@router.patch("/groups/{group_id}/notes/{note_id}")
+@router.patch(
+    "/groups/{group_id}/notes/{note_id}",
+    dependencies=[Depends(require_group_access)],
+)
 def patch_group_note(
     group_id: str,
     note_id: str,
@@ -464,6 +551,7 @@ def patch_group_note(
 @router.delete(
     "/groups/{group_id}/notes/{note_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_group_access)],
 )
 def remove_group_note(
     group_id: str,
@@ -477,7 +565,10 @@ def remove_group_note(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.patch("/groups/{group_id}/members/{member_id}")
+@router.patch(
+    "/groups/{group_id}/members/{member_id}",
+    dependencies=[Depends(require_group_access)],
+)
 def patch_member(
     group_id: str,
     member_id: str,
@@ -491,7 +582,11 @@ def patch_member(
     return _member_json(member)
 
 
-@router.post("/groups/{group_id}/transactions", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/groups/{group_id}/transactions",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_group_access)],
+)
 def post_transaction(
     group_id: str,
     request: TransactionWrite,
@@ -523,7 +618,10 @@ def post_transaction(
     return _transaction_json(transaction)
 
 
-@router.put("/groups/{group_id}/transactions/{transaction_id}")
+@router.put(
+    "/groups/{group_id}/transactions/{transaction_id}",
+    dependencies=[Depends(require_group_access)],
+)
 def put_transaction(
     group_id: str,
     transaction_id: str,
@@ -559,6 +657,7 @@ def put_transaction(
 @router.delete(
     "/groups/{group_id}/transactions/{transaction_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_group_access)],
 )
 def remove_transaction(
     group_id: str,

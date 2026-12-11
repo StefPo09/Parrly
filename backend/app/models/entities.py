@@ -55,6 +55,7 @@ class Group(Base):
     share_token: Mapped[str] = mapped_column(
         String(64), nullable=False, unique=True, default=lambda: token_urlsafe(32)
     )
+    access_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
@@ -93,6 +94,7 @@ class Member(Base):
     claimed_user_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     joined_via: Mapped[str] = mapped_column(String(10), nullable=False, default="manual")
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    access_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )

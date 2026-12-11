@@ -1,5 +1,6 @@
 from collections.abc import Generator
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,10 +10,43 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_db
 from app.main import app
+from app.models import Group
+
+
+class CredentialTestClient(TestClient):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.credentials: dict[str, str] = {}
+
+    def request(self, method, url, **kwargs):
+        path = urlparse(str(url)).path
+        parts = path.strip("/").split("/")
+        if len(parts) >= 3 and parts[:2] == ["api", "groups"]:
+            group_id = parts[2]
+            credential = self.credentials.get(group_id)
+            headers = dict(kwargs.get("headers") or {})
+            if credential and "Authorization" not in headers:
+                headers["Authorization"] = f"Bearer {credential}"
+                kwargs["headers"] = headers
+
+        response = super().request(method, url, **kwargs)
+        if response.status_code in {200, 201}:
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = {}
+            if method.upper() == "POST" and path == "/api/groups" and payload.get("access_token"):
+                self.credentials[payload["id"]] = payload["access_token"]
+            elif method.upper() == "POST" and path.endswith("/clone") and payload.get("access_token"):
+                self.credentials[payload["id"]] = payload["access_token"]
+            elif method.upper() == "POST" and len(parts) == 4 and parts[:2] == ["api", "share"] and parts[3] == "members":
+                if payload.get("access_token"):
+                    self.credentials[payload["group_id"]] = payload["access_token"]
+        return response
 
 
 @pytest.fixture
-def client() -> Generator[TestClient, None, None]:
+def client() -> Generator[CredentialTestClient, None, None]:
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -32,7 +66,8 @@ def client() -> Generator[TestClient, None, None]:
             yield session
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as test_client:
+    with CredentialTestClient(app) as test_client:
+        test_client.test_engine = engine
         yield test_client
     app.dependency_overrides.clear()
     Base.metadata.drop_all(engine)
@@ -119,6 +154,74 @@ def test_group_accent_is_persisted_and_returned_in_dashboard_and_invite(client: 
         json={"name": "Invalid color", "accent_color": "rainbow"},
     )
     assert invalid.status_code == 422
+
+
+def test_group_access_requires_scoped_credential_and_invites_are_read_join_only(client: TestClient):
+    created = client.post("/api/groups", json={"name": "Private ledger"}).json()
+    group_id = created["id"]
+    assert created["access_token"]
+
+    missing = client.get(
+        f"/api/groups/{group_id}",
+        headers={"Authorization": ""},
+    )
+    assert missing.status_code == 401
+    wrong = client.get(
+        f"/api/groups/{group_id}",
+        headers={"Authorization": "Bearer not-a-group-credential"},
+    )
+    assert wrong.status_code == 403
+
+    invite_preview = client.get(f"/api/share/{created['share_token']}")
+    assert invite_preview.status_code == 200
+    assert invite_preview.json()["access_token"] is None
+
+    joined = client.post(
+        f"/api/share/{created['share_token']}/members",
+        json={"display_name": "Guest"},
+    )
+    assert joined.status_code == 201
+    member_token = joined.json()["access_token"]
+    assert member_token
+    member_view = client.get(
+        f"/api/groups/{group_id}",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert member_view.status_code == 200
+    assert member_view.json()["members"][0]["display_name"] == "Guest"
+
+    rotated = client.post(f"/api/groups/{group_id}/invite/rotate")
+    assert rotated.status_code == 200
+    assert rotated.json()["share_token"] != created["share_token"]
+    assert client.get(f"/api/share/{created['share_token']}").status_code == 404
+    assert client.get(f"/api/share/{rotated.json()['share_token']}").status_code == 200
+
+    other_group = client.post("/api/groups", json={"name": "Other ledger"}).json()
+    cross_group = client.get(
+        f"/api/groups/{other_group['id']}",
+        headers={"Authorization": f"Bearer {member_token}"},
+    )
+    assert cross_group.status_code == 403
+
+
+def test_legacy_group_access_claim_rotates_public_invite_once(client: TestClient):
+    with Session(client.test_engine) as session:
+        legacy = Group(name="Legacy group", share_token="legacy-invite-token")
+        session.add(legacy)
+        session.commit()
+        group_id = legacy.id
+
+    claim = client.post("/api/share/legacy-invite-token/claim")
+    assert claim.status_code == 200
+    credentials = claim.json()
+    assert credentials["group_id"] == group_id
+    assert credentials["share_token"] != "legacy-invite-token"
+    assert client.get("/api/share/legacy-invite-token").status_code == 404
+    assert client.get(
+        f"/api/groups/{group_id}",
+        headers={"Authorization": f"Bearer {credentials['access_token']}"},
+    ).status_code == 200
+    assert client.post("/api/share/legacy-invite-token/claim").status_code == 404
 
 
 def test_group_hub_settings_clone_and_archive_flow(client: TestClient):

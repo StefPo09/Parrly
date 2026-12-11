@@ -92,12 +92,23 @@ export default function Home() {
       .then(() => {
         const groupId = window.localStorage.getItem("parrly.groupId");
         if (!groupId) return null;
-        return parrlyApi.getGroup(groupId).catch((cause: unknown) => {
-          const cached = window.localStorage.getItem(`parrly.group.${groupId}`);
+        const cached = window.localStorage.getItem(`parrly.group.${groupId}`);
+        const credential = window.localStorage.getItem(`parrly.access.${groupId}`);
+        const establishAccess = async () => {
+          if (!credential && cached && navigator.onLine) {
+            const snapshot = JSON.parse(cached) as ParrlyGroup;
+            const claimed = await parrlyApi.claimGroupAccess(snapshot.share_token);
+            window.localStorage.setItem(`parrly.access.${groupId}`, claimed.access_token);
+            snapshot.share_token = claimed.share_token;
+            window.localStorage.setItem(`parrly.group.${groupId}`, JSON.stringify(snapshot));
+          }
+          return parrlyApi.getGroup(groupId);
+        };
+        return establishAccess().catch((cause: unknown) => {
           if (!cached) throw cause;
           try {
             const snapshot = JSON.parse(cached) as ParrlyGroup;
-            setError("Offline: showing the last saved group snapshot. Changes will sync when reconnected.");
+            setError("Offline or access needs renewal: showing the last saved snapshot. Reconnect and open a current invite to restore access.");
             return snapshot;
           } catch {
             throw new Error("The saved offline group snapshot is unreadable. Reconnect to load the latest data.");
@@ -136,6 +147,9 @@ export default function Home() {
     setError("");
     try {
       const created = await parrlyApi.createGroup(groupName, currency, accentColor);
+      if (created.access_token) {
+        window.localStorage.setItem(`parrly.access.${created.id}`, created.access_token);
+      }
       window.localStorage.setItem("parrly.groupId", created.id);
       await refreshGroup(created.id);
       setGroupTab("expenses");
@@ -253,11 +267,28 @@ export default function Home() {
     setError("");
     try {
       const clone = await parrlyApi.cloneGroup(group.id);
+      if (clone.access_token) {
+        window.localStorage.setItem(`parrly.access.${clone.id}`, clone.access_token);
+      }
       window.localStorage.setItem("parrly.groupId", clone.id);
       await refreshGroup(clone.id);
       setGroupTab("expenses");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create a new trip.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function onRotateInvite() {
+    if (!group || !window.confirm("Revoke the current invite link? Anyone using it will need the new link.")) return;
+    setWorking(true);
+    setError("");
+    try {
+      await parrlyApi.rotateInvite(group.id);
+      await refreshGroup(group.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to rotate this invite link.");
     } finally {
       setWorking(false);
     }
@@ -519,7 +550,7 @@ export default function Home() {
                       <p className="accent-ink text-xs font-bold uppercase tracking-[0.14em]">People & access</p>
                       <h2 className="mt-1 text-2xl font-black">Group members</h2>
                       <p className="mt-1 max-w-2xl text-sm leading-6 text-[#777a70]">
-                        Members who joined by link share access to this group. Parrly does not currently enforce per-member read or edit roles.
+                        Invite links allow read-only previews and joining. Joining grants group-wide editing access to that browser; Parrly does not enforce individual read or edit roles.
                       </p>
                     </div>
                     <button
@@ -599,7 +630,7 @@ export default function Home() {
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17201dcc] p-4">
           <section aria-labelledby="share-group-title" className="surface-panel my-auto w-full max-w-[420px] rounded-[26px] p-6 text-center">
             <h2 id="share-group-title" className="text-2xl font-black">Invite to {group.name}</h2>
-            <p className="mt-2 text-sm text-[#777a70]">Scan the code to open the group invite.</p>
+            <p className="mt-2 text-sm text-[#777a70]">The link allows read-only preview and joining. Rotating it revokes the current invite.</p>
             <div className="mx-auto mt-5 w-fit rounded-xl border border-[#eff0eb] bg-white p-3">
               <QRCodeSVG value={`${typeof window !== "undefined" ? window.location.origin : ""}/join/${group.share_token}`} size={192} />
             </div>
@@ -608,6 +639,7 @@ export default function Home() {
               <button type="button" onClick={() => setShareOpen(false)} className="surface-panel rounded-full px-5 py-3 text-sm font-bold">Close</button>
               <button type="button" onClick={() => void onCopyInviteLink()} className="accent-action rounded-full px-5 py-3 text-sm font-bold">{linkCopied ? "Copied" : "Copy invite link"}</button>
             </div>
+            {!group.archived && <button type="button" disabled={working} onClick={() => void onRotateInvite()} className="mt-4 text-xs font-bold text-[#9b422e] disabled:opacity-50">Revoke and rotate invite link</button>}
           </section>
         </div>
       )}
