@@ -39,6 +39,10 @@ class MemberRename(BaseModel):
     display_name: str = Field(min_length=1, max_length=80)
 
 
+class InviteJoin(BaseModel):
+    display_name: str = Field(min_length=1, max_length=80)
+
+
 class TransactionWrite(BaseModel):
     transaction_type: Literal["expense", "transfer", "income"] = "expense"
     description: str = Field(min_length=1, max_length=160)
@@ -101,6 +105,39 @@ def post_group(request: GroupCreate, session: Session = Depends(get_db)):
         "balances": [],
         "suggested_settlements": [],
         "total_spent_minor": 0,
+    }
+
+
+@router.get("/share/{share_token}")
+def get_shared_group(share_token: str, session: Session = Depends(get_db)):
+    group = session.scalar(select(Group).where(Group.share_token == share_token))
+    if group is None:
+        raise HTTPException(status_code=404, detail="Invite link not found")
+    return get_group(group.id, session)
+
+
+@router.post("/share/{share_token}/members", status_code=status.HTTP_201_CREATED)
+def join_shared_group(
+    share_token: str,
+    request: InviteJoin,
+    session: Session = Depends(get_db),
+):
+    group = session.scalar(select(Group).where(Group.share_token == share_token))
+    if group is None:
+        raise HTTPException(status_code=404, detail="Invite link not found")
+    try:
+        member = add_member(
+            session,
+            group.id,
+            request.display_name,
+            joined_via="link",
+        )
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return {
+        "group_id": group.id,
+        "group_name": group.name,
+        "member": _member_json(member),
     }
 
 

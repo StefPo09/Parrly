@@ -162,3 +162,37 @@ def test_expense_can_be_edited_and_deleted_through_api(client: TestClient):
     )
     assert deleted.status_code == 204
     assert client.get(f"/api/groups/{group['id']}").json()["transactions"] == []
+
+
+def test_share_link_previews_group_and_adds_unclaimed_member(client: TestClient):
+    group = client.post(
+        "/api/groups",
+        json={"name": "Lake house", "base_currency": "EUR"},
+    ).json()
+    existing = client.post(
+        f"/api/groups/{group['id']}/members",
+        json={"display_name": "Alex"},
+    ).json()
+
+    preview = client.get(f"/api/share/{group['share_token']}")
+    assert preview.status_code == 200
+    assert preview.json()["name"] == "Lake house"
+    assert preview.json()["members"][0]["id"] == existing["id"]
+
+    joined = client.post(
+        f"/api/share/{group['share_token']}/members",
+        json={"display_name": "New guest"},
+    )
+    assert joined.status_code == 201
+    assert joined.json()["group_id"] == group["id"]
+    assert joined.json()["member"]["joined_via"] == "link"
+    assert joined.json()["member"]["claimed"] is False
+    assert len(client.get(f"/api/groups/{group['id']}").json()["members"]) == 2
+
+
+def test_unknown_share_link_is_not_found(client: TestClient):
+    assert client.get("/api/share/not-a-real-token").status_code == 404
+    assert client.post(
+        "/api/share/not-a-real-token/members",
+        json={"display_name": "Guest"},
+    ).status_code == 404

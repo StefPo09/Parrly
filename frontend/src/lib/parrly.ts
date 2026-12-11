@@ -73,6 +73,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const parrlyApi = {
   getGroup: (groupId: string) => request<ParrlyGroup>(`/api/groups/${groupId}`),
+  getInvite: (shareToken: string) => request<ParrlyGroup>(`/api/share/${shareToken}`),
+  joinInvite: (shareToken: string, displayName: string) =>
+    request<{ group_id: string; group_name: string; member: ParrlyMember }>(
+      `/api/share/${shareToken}/members`,
+      {
+        method: "POST",
+        body: JSON.stringify({ display_name: displayName }),
+      },
+    ),
   createGroup: (name: string, baseCurrency: string) =>
     request<ParrlyGroup>("/api/groups", {
       method: "POST",

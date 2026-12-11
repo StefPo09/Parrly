@@ -25,6 +25,7 @@ export default function Home() {
   const [expenseFormOpen, setExpenseFormOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState<ParrlyTransaction | undefined>();
   const [settlementFormOpen, setSettlementFormOpen] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const refreshGroup = useCallback(async (groupId: string) => {
     const updated = await parrlyApi.getGroup(groupId);
@@ -130,6 +131,19 @@ export default function Home() {
     setError("");
   }
 
+  async function onShareGroup() {
+    if (!group) return;
+    try {
+      await navigator.clipboard.writeText(
+        `${window.location.origin}/join/${group.share_token}`,
+      );
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 1800);
+    } catch {
+      setError("Could not copy the invite link. Check clipboard permissions and try again.");
+    }
+  }
+
   if (loading) {
     return <main className="grid min-h-screen place-items-center text-sm font-semibold text-[#74776d]">Loading your group…</main>;
   }
@@ -142,9 +156,14 @@ export default function Home() {
           parrly
         </Link>
         {group && (
-          <button onClick={onSwitchGroup} className="rounded-full border border-[#dfe1da] bg-white px-4 py-2 text-sm font-bold">
-            Switch group
-          </button>
+          <div className="flex gap-2">
+            <button onClick={onShareGroup} className="rounded-full border border-[#dfe1da] bg-white px-4 py-2 text-sm font-bold">
+              {linkCopied ? "Invite link copied" : "Share group"}
+            </button>
+            <button onClick={onSwitchGroup} className="rounded-full border border-[#dfe1da] bg-white px-4 py-2 text-sm font-bold">
+              Switch group
+            </button>
+          </div>
         )}
       </header>
 

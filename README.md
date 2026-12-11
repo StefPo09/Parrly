@@ -12,9 +12,10 @@ Parrly is a group-expense tracking application for trips, roommates, couples, an
 - A group dashboard with total spend, member net balances, suggested settlements, and a working “Mark as paid” action.
 - An expense form with single or multiple equal payers, selectable sharers, equal/exact/weighted splits, and a live remainder preview.
 - A newest-first activity feed with transaction edit/delete controls and a manual payment-recording form.
+- Shareable invite links with a group preview and account-free guest joining.
 - FastAPI endpoints for group, member, transaction, split, and balance operations.
 
-Invite-link onboarding, authentication, and live exchange-rate lookup are still being built.
+Authentication and live exchange-rate lookup are still being built. Group links are bearer links: anyone with an invite can view the group and join it as an unclaimed member.
 
 ## Project structure
 
@@ -33,7 +34,7 @@ Invite-link onboarding, authentication, and live exchange-rate lookup are still 
 │   └── tests/
 └── frontend/
     └── src/
-        ├── app/                # Next.js App Router UI
+        ├── app/                # Dashboard and invite onboarding routes
         ├── components/         # Expense entry and reusable UI
         ├── core/               # TypeScript split and settlement engines/tests
         └── lib/                # Frontend API client
@@ -75,7 +76,7 @@ The initial migration creates:
 - **Transactions**, with type (`expense`, `transfer`, or `income`), amount in minor units, currency, date, and an exchange-rate snapshot relative to the group base currency.
 - **Transaction payers** and **transaction shares**, which support multiple payers and participants.
 
-The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. Exchange rates must currently be supplied when writing a transaction; Parrly does not fetch rates. The dashboard persists the current group ID in browser local storage.
+The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. Exchange rates must currently be supplied when writing a transaction; Parrly does not fetch rates. The dashboard persists the current group ID in browser local storage. The group’s invite token is used in `/join/<token>` links; invitees can preview the group, join under a display name, and start using it without an account.
 
 ## Tests and checks
 
