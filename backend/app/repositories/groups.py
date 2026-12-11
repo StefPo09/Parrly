@@ -17,6 +17,10 @@ from ..models.entities import utc_now
 TransactionType = Literal["expense", "transfer", "income"]
 AllocationMap = Mapping[str, int]
 _TRANSACTION_TYPES = {"expense", "transfer", "income"}
+_TRANSACTION_CATEGORIES = {
+    "food", "transport", "lodging", "activities", "groceries",
+    "shopping", "bills", "other", "settlement",
+}
 _GROUP_ACCENT_COLORS = {"terracotta", "forest", "cobalt", "slate"}
 _CURRENCY_EXPONENTS = {
     "BIF": 0, "CLP": 0, "DJF": 0, "GNF": 0, "ISK": 0, "JPY": 0,
@@ -115,16 +119,19 @@ def _validate_client_id(client_id: str | None) -> str | None:
 def _validate_transaction(
     transaction_type: str,
     description: str,
+    category: str,
     amount_minor: int,
     currency: str,
     exchange_rate_snapshot: Decimal | int | float | str,
     exchange_rate_override: bool,
     payer_allocations: AllocationMap,
     share_allocations: AllocationMap,
-) -> tuple[str, str, int, str, Decimal, bool, dict[str, int], dict[str, int]]:
+) -> tuple[str, str, str, int, str, Decimal, bool, dict[str, int], dict[str, int]]:
     if transaction_type not in _TRANSACTION_TYPES:
         raise RepositoryError("Transaction type must be expense, transfer, or income")
     description = _required_text(description, "Description", 160)
+    if category not in _TRANSACTION_CATEGORIES:
+        raise RepositoryError("Transaction category is not supported")
     amount_minor = _positive_amount(amount_minor, "Transaction amount")
     currency = _currency(currency)
     rate = _validate_rate(exchange_rate_snapshot)
@@ -137,6 +144,7 @@ def _validate_transaction(
     return (
         transaction_type,
         description,
+        category,
         amount_minor,
         currency,
         rate,
@@ -320,6 +328,7 @@ def create_transaction(
     *,
     transaction_type: TransactionType,
     description: str,
+    category: str = "other",
     amount_minor: int,
     currency: str,
     payer_allocations: AllocationMap,
@@ -332,6 +341,7 @@ def create_transaction(
     (
         transaction_type,
         description,
+        category,
         amount_minor,
         currency,
         exchange_rate_snapshot,
@@ -341,6 +351,7 @@ def create_transaction(
     ) = _validate_transaction(
         transaction_type,
         description,
+        category,
         amount_minor,
         currency,
         exchange_rate_snapshot,
@@ -370,6 +381,7 @@ def create_transaction(
                 same_request = (
                     existing.transaction_type == transaction_type
                     and existing.description == description
+                    and existing.category == category
                     and existing.amount_minor == amount_minor
                     and existing.currency == currency
                     and existing.exchange_rate_snapshot == exchange_rate_snapshot
@@ -387,6 +399,7 @@ def create_transaction(
             group_id=group_id,
             transaction_type=transaction_type,
             description=description,
+            category=category,
             amount_minor=amount_minor,
             currency=currency,
             exchange_rate_snapshot=exchange_rate_snapshot,
@@ -422,6 +435,7 @@ def edit_transaction(
     *,
     transaction_type: TransactionType,
     description: str,
+    category: str = "other",
     amount_minor: int,
     currency: str,
     payer_allocations: AllocationMap,
@@ -433,6 +447,7 @@ def edit_transaction(
     (
         transaction_type,
         description,
+        category,
         amount_minor,
         currency,
         exchange_rate_snapshot,
@@ -442,6 +457,7 @@ def edit_transaction(
     ) = _validate_transaction(
         transaction_type,
         description,
+        category,
         amount_minor,
         currency,
         exchange_rate_snapshot,
@@ -471,6 +487,7 @@ def edit_transaction(
 
         transaction.transaction_type = transaction_type
         transaction.description = description
+        transaction.category = category
         transaction.amount_minor = amount_minor
         transaction.currency = currency
         transaction.exchange_rate_snapshot = exchange_rate_snapshot

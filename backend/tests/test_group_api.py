@@ -194,6 +194,38 @@ def test_group_base_currency_cannot_change_after_transaction(client: TestClient)
     assert client.get(f"/api/groups/{group['id']}").json()["base_currency"] == "USD"
 
 
+def test_transaction_category_is_saved_and_editable(client: TestClient):
+    group = client.post("/api/groups", json={"name": "Food weekend"}).json()
+    member = client.post(
+        f"/api/groups/{group['id']}/members",
+        json={"display_name": "Alex"},
+    ).json()
+    payload = {
+        "transaction_type": "expense",
+        "description": "Dinner",
+        "category": "food",
+        "amount_minor": 2400,
+        "currency": "USD",
+        "payer_allocations": {member["id"]: 2400},
+        "share_allocations": {member["id"]: 2400},
+    }
+    created = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+    assert created.status_code == 201
+    assert created.json()["category"] == "food"
+
+    payload["category"] = "groceries"
+    edited = client.put(
+        f"/api/groups/{group['id']}/transactions/{created.json()['id']}",
+        json=payload,
+    )
+    assert edited.status_code == 200
+    assert edited.json()["category"] == "groceries"
+
+    payload["category"] = "unlisted"
+    rejected = client.post(f"/api/groups/{group['id']}/transactions", json=payload)
+    assert rejected.status_code == 422
+
+
 def test_group_transaction_endpoint_rejects_bad_allocation_total(client: TestClient):
     group = client.post("/api/groups", json={"name": "Trip"}).json()
     member = client.post(

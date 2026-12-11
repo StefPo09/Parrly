@@ -12,6 +12,7 @@ import {
   formatMoney,
   parseMoneyToMinorUnits,
   parrlyApi,
+  type ParrlyCategory,
   type ParrlyGroup,
   type ParrlyTransaction,
 } from "@/lib/parrly";
@@ -26,6 +27,20 @@ type ExpenseFormProps = {
 
 type SplitMode = "equal" | "exact" | "weight";
 const COMMON_CURRENCIES = ["CAD", "EUR", "GBP", "JPY", "USD"];
+const CATEGORIES: { id: ParrlyCategory; label: string }[] = [
+  { id: "food", label: "Food & drink" },
+  { id: "transport", label: "Transport" },
+  { id: "lodging", label: "Lodging" },
+  { id: "activities", label: "Activities" },
+  { id: "groceries", label: "Groceries" },
+  { id: "shopping", label: "Shopping" },
+  { id: "bills", label: "Bills" },
+  { id: "other", label: "Other" },
+];
+
+function isCategory(value: string): value is ParrlyCategory {
+  return CATEGORIES.some((item) => item.id === value);
+}
 
 function amountInput(amountMinor: number, currency: string): string {
   return (amountMinor / 10 ** currencyFractionDigits(currency)).toFixed(
@@ -37,6 +52,9 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
   const isTransfer = transaction?.transaction_type === "transfer";
   const firstMemberId = group.members[0]?.id ?? "";
   const [description, setDescription] = useState(transaction?.description ?? "");
+  const [category, setCategory] = useState<ParrlyCategory>(
+    transaction?.category ?? (isTransfer ? "settlement" : "other"),
+  );
   const [amount, setAmount] = useState(
     transaction ? amountInput(transaction.amount_minor, transaction.currency) : "",
   );
@@ -144,6 +162,7 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
       const payload = {
         transaction_type: transaction?.transaction_type ?? "expense",
         description,
+        category: isTransfer ? "settlement" : category,
         amount_minor: totalMinor,
         currency: isTransfer ? group.base_currency : currency,
         exchange_rate_snapshot: isTransfer || currency === group.base_currency ? "1" : exchangeRate,
@@ -196,6 +215,12 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
 
         {!isTransfer && (
           <>
+            <label htmlFor="expense-category" className="mt-4 block text-sm font-bold">Category</label>
+            <select id="expense-category" value={category} onChange={(event) => {
+              if (isCategory(event.target.value)) setCategory(event.target.value);
+            }} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]">
+              {CATEGORIES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
             <label htmlFor="expense-currency" className="mt-4 block text-sm font-bold">Transaction currency</label>
             <select id="expense-currency" value={currency} onChange={(event) => setCurrency(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]">
               {[...new Set([group.base_currency, ...COMMON_CURRENCIES, ...(transaction ? [transaction.currency] : [])])].map((code) => (

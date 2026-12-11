@@ -11,6 +11,16 @@ export interface ParrlyMember {
 }
 
 export type ParrlyAccent = "terracotta" | "forest" | "cobalt" | "slate";
+export type ParrlyCategory =
+  | "food"
+  | "transport"
+  | "lodging"
+  | "activities"
+  | "groceries"
+  | "shopping"
+  | "bills"
+  | "other"
+  | "settlement";
 
 export const GROUP_ACCENTS: { id: ParrlyAccent; label: string }[] = [
   { id: "terracotta", label: "Terracotta" },
@@ -23,6 +33,7 @@ export interface ParrlyTransaction {
   id: string;
   transaction_type: "expense" | "transfer" | "income";
   description: string;
+  category: ParrlyCategory;
   amount_minor: number;
   currency: string;
   exchange_rate_snapshot: string;
@@ -150,6 +161,7 @@ export const parrlyApi = {
     transaction: {
       transaction_type: ParrlyTransaction["transaction_type"];
       description: string;
+      category?: ParrlyCategory;
       amount_minor: number;
       currency: string;
       exchange_rate_snapshot: string;
@@ -168,6 +180,7 @@ export const parrlyApi = {
     transaction: {
       transaction_type: ParrlyTransaction["transaction_type"];
       description: string;
+      category?: ParrlyCategory;
       amount_minor: number;
       currency: string;
       exchange_rate_snapshot: string;

@@ -60,6 +60,10 @@ class InviteJoin(BaseModel):
 class TransactionWrite(BaseModel):
     transaction_type: Literal["expense", "transfer", "income"] = "expense"
     description: str = Field(min_length=1, max_length=160)
+    category: Literal[
+        "food", "transport", "lodging", "activities", "groceries",
+        "shopping", "bills", "other", "settlement",
+    ] = "other"
     amount_minor: int = Field(gt=0)
     currency: str = Field(min_length=3, max_length=3)
     exchange_rate_snapshot: Decimal = Field(default=Decimal("1"), gt=0)
@@ -84,6 +88,7 @@ def _transaction_json(transaction: Transaction) -> dict:
         "id": transaction.id,
         "transaction_type": transaction.transaction_type,
         "description": transaction.description,
+        "category": transaction.category,
         "amount_minor": transaction.amount_minor,
         "currency": transaction.currency,
         "exchange_rate_snapshot": str(transaction.exchange_rate_snapshot),
@@ -305,6 +310,7 @@ def post_transaction(
             group_id,
             transaction_type=request.transaction_type,
             description=request.description,
+            category=request.category,
             amount_minor=request.amount_minor,
             currency=request.currency,
             exchange_rate_snapshot=request.exchange_rate_snapshot,
@@ -338,6 +344,7 @@ def put_transaction(
             transaction_id,
             transaction_type=request.transaction_type,
             description=request.description,
+            category=request.category,
             amount_minor=request.amount_minor,
             currency=request.currency,
             exchange_rate_snapshot=request.exchange_rate_snapshot,
