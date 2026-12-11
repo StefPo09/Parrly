@@ -1,81 +1,97 @@
 # Parrly
 
-A group expense-tracking and debt-splitting web application built with **Next.js**, **TypeScript**, **Tailwind CSS**, and **Python (FastAPI)**.
+Parrly is a group-expense tracking application for trips, roommates, couples, and friend groups. The project uses Next.js, TypeScript, and Tailwind CSS for the web app, with a Python FastAPI backend and SQLAlchemy persistence.
 
-Inspired by apps like **Settle Up**, **Parrly** helps trips, roommates, couples, and friend groups log shared expenses, split bills flexibly, track net balances, and settle up in the fewest possible transfers.
+## Current implementation
 
----
+- Deterministic expense split helpers for equal, exact, weighted/share, and percentage allocations. Amounts are represented in integer minor units.
+- Zod split-input schemas reject negative amounts, empty sharer lists, invalid weights, and percentages that do not total 100 before allocation.
+- Net balance calculation and greedy debt simplification in the frontend core.
+- SQLAlchemy persistence models and an initial Alembic migration for groups, members, transactions, payers, and shares.
+- Repository functions for group creation, adding/renaming members, transaction create/edit/delete, and group balance reads.
+- A basic product landing page and FastAPI health, split, and balance endpoints.
 
-## Core Ideas & Features
+The persistence repository is not yet exposed through CRUD API routes. Authentication, live exchange-rate lookup, and interactive group management are also not implemented yet.
 
-* **Flexible Expense Splitting:** Support equal splits, exact amounts, relative shares/weights, and percentages, with deterministic rounding in minor units (cents) so totals always add up cleanly.
-* **Multiple Payers & Custom Sharers:** Handle single-payer bills, split payments across multiple payers, and expenses that only apply to a subset of group members.
-* **Net Balances & Debt Simplification:** Calculate each member's net position (`paid - fair share + transfers`) and reduce messy pairwise IOUs into the fewest settlement transfers (`min(abs(debtor), creditor)`).
-* **Multi-Currency Support:** Track expenses in local currencies while preserving exchange rate snapshots at creation time so historical balances do not shift unexpectedly.
-* **Fast Group Sharing:** Create a group, add members, and share a link so participants can view balances, add expenses, and record settlements quickly.
-
----
-
-## Tech Stack
-
-* **Frontend:** Next.js (App Router), TypeScript, Tailwind CSS
-* **Backend:** Python, FastAPI, Pydantic, SQLAlchemy / pytest
-
----
-
-## Project Structure
+## Project structure
 
 ```text
 .
-    ├── backend/                  # FastAPI API, domain math, DB models, tests
-    │   ├── app/
-    │   │   ├── domain/           # Pure split & debt-simplification logic
-    │   │   ├── models/           # SQLAlchemy entities & Pydantic schemas
-    │   │   └── main.py
-    │   ├── migrations/           # Alembic schema migrations
-    │   └── tests/
-    └── frontend/                 # Next.js + TypeScript + Tailwind CSS UI
-        └── src/
-            ├── app/
-            ├── components/
-            ├── core/
-            └── lib/
-    ```
+├── backend/
+│   ├── alembic.ini
+│   ├── app/
+│   │   ├── database.py
+│   │   ├── domain/             # Split and balance calculations
+│   │   ├── models/             # SQLAlchemy entities and Pydantic schemas
+│   │   └── repositories/       # Atomic group, member, and transaction operations
+│   ├── migrations/             # Alembic environment and schema revisions
+│   ├── requirements.txt
+│   └── tests/
+└── frontend/
+    └── src/
+        ├── app/                # Next.js App Router UI
+        └── core/               # TypeScript split and settlement engines/tests
+```
 
-    ## Running locally
+## Run locally
 
-    ### Backend
+### Backend
 
-    ```powershell
-    cd backend
-    py -m pip install -r requirements.txt
-    py -m alembic upgrade head
-    py -m uvicorn app.main:app --reload --port 8000
-    ```
+From the repository root, install the backend dependencies, apply migrations, and start FastAPI:
 
-    The default database is SQLite at `backend/parrly.db`. Set `DATABASE_URL` to use another SQLAlchemy-supported database. Apply new schema revisions with `py -m alembic upgrade head`.
+```powershell
+cd backend
+py -m pip install -r requirements.txt
+py -m alembic upgrade head
+py -m uvicorn app.main:app --reload --port 8000
+```
 
-    The API health check is available at `http://localhost:8000/health`.
+The default database is SQLite at `backend/parrly.db`. Set `DATABASE_URL` to use another SQLAlchemy-supported database. The health check is at `http://localhost:8000/health`; interactive API documentation is at `http://localhost:8000/docs`.
 
-    ### Frontend
+### Frontend
 
-    ```powershell
-    cd frontend
-    npm install
-    npm run dev
-    ```
+In another terminal:
 
-    Open `http://localhost:3000`.
+```powershell
+cd frontend
+npm install
+npm run dev
+```
 
-    ## Tests
+Open `http://localhost:3000`.
 
-    ```powershell
-    cd backend
-    py -m pytest
-    ```
+## Data model
 
-    ### Initial persistence schema
+The initial migration creates:
 
-    The initial Alembic revision creates groups, members (including unclaimed link-joined members), transactions, transaction payers, and transaction shares. Transaction amounts and allocations use integer minor units. Each transaction stores its currency and an exchange-rate snapshot relative to the group base currency.
+- **Groups**, with a base currency and share token.
+- **Members**, which may be linked to a claimed user or remain unclaimed when added manually, by invite, or through a group link.
+- **Transactions**, with type (`expense`, `transfer`, or `income`), amount in minor units, currency, date, and an exchange-rate snapshot relative to the group base currency.
+- **Transaction payers** and **transaction shares**, which support multiple payers and participants.
 
-    Repository functions in `backend/app/repositories/groups.py` provide group creation, member add/rename, atomic transaction create/edit/delete, and group balance reads. Every transaction's payer and share allocations must each sum to its amount and reference members in the same group. Balances convert allocations using each transaction's saved exchange-rate snapshot and return integer minor units in the group's base currency.
+The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. Exchange rates must currently be supplied when writing a transaction; Parrly does not fetch rates.
+
+## Tests and checks
+
+Run the backend tests:
+
+```powershell
+cd backend
+py -m pytest
+```
+
+Run the settlement unit tests from the frontend directory:
+
+```powershell
+cd frontend
+npx --yes tsx --test src/core/settle.test.ts
+```
+
+Run the frontend production build:
+
+```powershell
+cd frontend
+npm run build
+```
+
+To apply future database revisions, run `py -m alembic upgrade head` from `backend/`.
