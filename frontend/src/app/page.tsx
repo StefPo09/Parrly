@@ -391,10 +391,14 @@ export default function Home() {
                             <span className="accent-soft grid h-9 w-9 place-items-center rounded-full text-xs font-black">{member.display_name.slice(0, 1).toUpperCase()}</span>
                             <span className="text-sm font-bold">{member.display_name}</span>
                           </div>
-                          <span className={`money-amount text-sm font-black ${balance > 0 ? "accent-ink" : balance < 0 ? "text-[#d26348]" : "text-[#777a70]"}`}>
-                            {balance > 0 ? "gets back " : balance < 0 ? "owes " : "settled "}
-                            <span className="money-amount">{formatMoney(Math.abs(balance), group.base_currency)}</span>
-                          </span>
+                          <div className="min-w-[130px] text-right">
+                            <p className={`text-xs font-bold ${balance > 0 ? "accent-ink" : balance < 0 ? "text-[#9b422e]" : "text-[#777a70]"}`}>
+                              {balance > 0 ? "Owed back" : balance < 0 ? "Owes" : "Settled"}
+                            </p>
+                            <p className={`money-amount mt-0.5 text-sm font-black ${balance > 0 ? "accent-ink" : balance < 0 ? "text-[#9b422e]" : "text-[#777a70]"}`}>
+                              {formatMoney(Math.abs(balance), group.base_currency)}
+                            </p>
+                          </div>
                         </div>
                       );
                     })}

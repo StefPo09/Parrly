@@ -57,6 +57,7 @@ export function SettlementForm({ group, initialPayment, onCancel, onSaved }: Set
       await parrlyApi.createTransaction(group.id, {
         transaction_type: "transfer",
         description,
+        category: "settlement",
         amount_minor: amountMinor,
         currency: group.base_currency,
         exchange_rate_snapshot: "1",
@@ -80,7 +81,20 @@ export function SettlementForm({ group, initialPayment, onCancel, onSaved }: Set
     <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17201dcc] p-4">
       <form onSubmit={submit} className="surface-panel my-auto w-full max-w-[480px] rounded-[26px] p-6 sm:p-7">
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#85887d]">Settlement</p>
-        <h2 className="mt-1 text-2xl font-black tracking-[-0.04em]">Record a payment</h2>
+        <h2 className="mt-1 text-2xl font-black tracking-[-0.04em]">
+          {initialPayment ? "Confirm suggested settlement" : "Record a payment"}
+        </h2>
+        {initialPayment && (
+          <p className="mt-2 text-sm text-[#777a70]">
+            {group.members.find((member) => member.id === initialPayment.fromMemberId)?.display_name}
+            {" pays "}
+            {group.members.find((member) => member.id === initialPayment.toMemberId)?.display_name}
+            {" · "}
+            <span className="money-amount font-bold">
+              {formatMoney(initialPayment.amountMinor, group.base_currency)}
+            </span>
+          </p>
+        )}
         {error && <p role="alert" className="mt-4 rounded-xl bg-[#fff0ec] px-4 py-3 text-sm font-semibold text-[#9b422e]">{error}</p>}
 
         <label htmlFor="payment-from" className="mt-5 block text-sm font-bold">Who paid?</label>
