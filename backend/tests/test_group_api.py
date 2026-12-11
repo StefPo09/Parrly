@@ -1,0 +1,119 @@
+from collections.abc import Generator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from app.database import Base, get_db
+from app.main import app
+
+
+@pytest.fixture
+def client() -> Generator[TestClient, None, None]:
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    @event.listens_for(engine, "connect")
+    def enable_foreign_keys(connection, _record):
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    Base.metadata.create_all(engine)
+
+    def override_get_db():
+        with Session(engine, expire_on_commit=False) as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+def test_group_dashboard_create_members_and_record_settlement(client: TestClient):
+    group_response = client.post(
+        "/api/groups",
+        json={"name": "Cabin weekend", "base_currency": "USD"},
+    )
+    assert group_response.status_code == 201
+    group = group_response.json()
+
+    member_ids = []
+    for name in ("Alex", "Blair"):
+        response = client.post(
+            f"/api/groups/{group['id']}/members",
+            json={"display_name": name},
+        )
+        assert response.status_code == 201
+        member_ids.append(response.json()["id"])
+
+    expense = client.post(
+        f"/api/groups/{group['id']}/transactions",
+        json={
+            "transaction_type": "expense",
+            "description": "Groceries",
+            "amount_minor": 1001,
+            "currency": "USD",
+            "payer_allocations": {member_ids[0]: 1001},
+            "share_allocations": {member_ids[0]: 501, member_ids[1]: 500},
+        },
+    )
+    assert expense.status_code == 201
+
+    dashboard = client.get(f"/api/groups/{group['id']}")
+    assert dashboard.status_code == 200
+    view = dashboard.json()
+    assert view["total_spent_minor"] == 1001
+    assert [balance["balance_minor"] for balance in view["balances"]] == [500, -500]
+    assert view["suggested_settlements"] == [
+        {
+            "from_member_id": member_ids[1],
+            "to_member_id": member_ids[0],
+            "amount_minor": 500,
+        }
+    ]
+
+    paid = client.post(
+        f"/api/groups/{group['id']}/transactions",
+        json={
+            "transaction_type": "transfer",
+            "description": "Settlement",
+            "amount_minor": 500,
+            "currency": "USD",
+            "payer_allocations": {member_ids[1]: 500},
+            "share_allocations": {member_ids[0]: 500},
+        },
+    )
+    assert paid.status_code == 201
+    settled_dashboard = client.get(f"/api/groups/{group['id']}").json()
+    assert settled_dashboard["suggested_settlements"] == []
+    assert [balance["balance_minor"] for balance in settled_dashboard["balances"]] == [0, 0]
+
+
+def test_group_transaction_endpoint_rejects_bad_allocation_total(client: TestClient):
+    group = client.post("/api/groups", json={"name": "Trip"}).json()
+    member = client.post(
+        f"/api/groups/{group['id']}/members",
+        json={"display_name": "Alex"},
+    ).json()
+
+    response = client.post(
+        f"/api/groups/{group['id']}/transactions",
+        json={
+            "transaction_type": "expense",
+            "description": "Incorrect total",
+            "amount_minor": 100,
+            "currency": "USD",
+            "payer_allocations": {member["id"]: 80},
+            "share_allocations": {member["id"]: 100},
+        },
+    )
+    assert response.status_code == 422

@@ -9,9 +9,10 @@ Parrly is a group-expense tracking application for trips, roommates, couples, an
 - Net balance calculation and greedy debt simplification in the frontend core.
 - SQLAlchemy persistence models and an initial Alembic migration for groups, members, transactions, payers, and shares.
 - Repository functions for group creation, adding/renaming members, transaction create/edit/delete, and group balance reads.
-- A basic product landing page and FastAPI health, split, and balance endpoints.
+- A group dashboard with total spend, member net balances, suggested settlements, and a working “Mark as paid” action.
+- FastAPI endpoints for group, member, transaction, split, and balance operations.
 
-The persistence repository is not yet exposed through CRUD API routes. Authentication, live exchange-rate lookup, and interactive group management are also not implemented yet.
+Expense entry, activity history, invite-link onboarding, authentication, and live exchange-rate lookup are still being built.
 
 ## Project structure
 
@@ -23,14 +24,16 @@ The persistence repository is not yet exposed through CRUD API routes. Authentic
 │   │   ├── database.py
 │   │   ├── domain/             # Split and balance calculations
 │   │   ├── models/             # SQLAlchemy entities and Pydantic schemas
-│   │   └── repositories/       # Atomic group, member, and transaction operations
+│   │   ├── repositories/       # Atomic group, member, and transaction operations
+│   │   └── routes/             # FastAPI HTTP endpoints
 │   ├── migrations/             # Alembic environment and schema revisions
 │   ├── requirements.txt
 │   └── tests/
 └── frontend/
     └── src/
         ├── app/                # Next.js App Router UI
-        └── core/               # TypeScript split and settlement engines/tests
+        ├── core/               # TypeScript split and settlement engines/tests
+        └── lib/                # Frontend API client
 ```
 
 ## Run locally
@@ -46,7 +49,7 @@ py -m alembic upgrade head
 py -m uvicorn app.main:app --reload --port 8000
 ```
 
-The default database is SQLite at `backend/parrly.db`. Set `DATABASE_URL` to use another SQLAlchemy-supported database. The health check is at `http://localhost:8000/health`; interactive API documentation is at `http://localhost:8000/docs`.
+The default database is SQLite at `backend/parrly.db`. Set `DATABASE_URL` to use another SQLAlchemy-supported database. The health check is at `http://localhost:8000/health`; interactive API documentation is at `http://localhost:8000/docs`. The frontend calls `http://localhost:8000` by default; set `NEXT_PUBLIC_API_URL` to override it.
 
 ### Frontend
 
@@ -69,7 +72,7 @@ The initial migration creates:
 - **Transactions**, with type (`expense`, `transfer`, or `income`), amount in minor units, currency, date, and an exchange-rate snapshot relative to the group base currency.
 - **Transaction payers** and **transaction shares**, which support multiple payers and participants.
 
-The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. Exchange rates must currently be supplied when writing a transaction; Parrly does not fetch rates.
+The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. Exchange rates must currently be supplied when writing a transaction; Parrly does not fetch rates. The dashboard persists the current group ID in browser local storage.
 
 ## Tests and checks
 

@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from .domain.balances import calculate_balances, simplify_debt
 from .domain.splits import split_expense
+from .routes.groups import router as groups_router
 
 app = FastAPI(title="Parrly API", version="0.1.0")
 app.add_middleware(
@@ -12,6 +13,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(groups_router)
 
 
 class SplitRequest(BaseModel):

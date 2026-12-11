@@ -1,125 +1,235 @@
 "use client";
 
-import { useState } from "react";
-
-const people = [
-  { name: "Alex", initial: "A", color: "#efb4a2" },
-  { name: "Jamie", initial: "J", color: "#a7c9d6" },
-  { name: "Sam", initial: "S", color: "#c9c1a5" },
-];
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import Link from "next/link";
+import {
+  formatMoney,
+  parrlyApi,
+  type ParrlyGroup,
+  type ParrlyMember,
+} from "@/lib/parrly";
 
 export default function Home() {
-  const [amount, setAmount] = useState("84.60");
-  const [copied, setCopied] = useState(false);
+  const [group, setGroup] = useState<ParrlyGroup | null>(null);
+  const [groupName, setGroupName] = useState("");
+  const [currency, setCurrency] = useState("USD");
+  const [memberName, setMemberName] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState("");
 
-  const cents = Math.round(Number(amount || 0) * 100);
-  const split = cents >= 0
-    ? [Math.floor(cents / 3) + (cents % 3 > 0 ? 1 : 0), Math.floor(cents / 3) + (cents % 3 > 1 ? 1 : 0), Math.floor(cents / 3)]
-    : [0, 0, 0];
-  const format = (value: number) => `$${(value / 100).toFixed(2)}`;
+  const refreshGroup = useCallback(async (groupId: string) => {
+    const updated = await parrlyApi.getGroup(groupId);
+    setGroup(updated);
+    window.localStorage.setItem("parrly.groupId", updated.id);
+  }, []);
 
-  async function copyLink() {
-    await navigator.clipboard?.writeText(window.location.href);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+  useEffect(() => {
+    Promise.resolve()
+      .then(() => {
+        const groupId = window.localStorage.getItem("parrly.groupId");
+        return groupId ? parrlyApi.getGroup(groupId) : null;
+      })
+      .then((loadedGroup) => {
+        if (loadedGroup) setGroup(loadedGroup);
+      })
+      .catch((cause: unknown) => {
+        setError(cause instanceof Error ? cause.message : "Unable to load this group.");
+        window.localStorage.removeItem("parrly.groupId");
+      })
+      .finally(() => setLoading(false));
+  }, []);
+
+  const memberNames = useMemo(
+    () => new Map(group?.members.map((member) => [member.id, member.display_name]) ?? []),
+    [group?.members],
+  );
+  const balances = useMemo(
+    () => new Map(group?.balances.map((balance) => [balance.member_id, balance.balance_minor]) ?? []),
+    [group?.balances],
+  );
+
+  async function onCreateGroup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setWorking(true);
+    setError("");
+    try {
+      const created = await parrlyApi.createGroup(groupName, currency);
+      window.localStorage.setItem("parrly.groupId", created.id);
+      await refreshGroup(created.id);
+      setGroupName("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to create the group.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function onAddMember(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!group) return;
+    setWorking(true);
+    setError("");
+    try {
+      await parrlyApi.addMember(group.id, memberName);
+      setMemberName("");
+      await refreshGroup(group.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to add this member.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function onRecordSettlement(settlement: ParrlyGroup["suggested_settlements"][number]) {
+    if (!group) return;
+    setWorking(true);
+    setError("");
+    try {
+      await parrlyApi.createTransaction(group.id, {
+        transaction_type: "transfer",
+        description: "Settlement",
+        amount_minor: settlement.amount_minor,
+        currency: group.base_currency,
+        payer_allocations: { [settlement.from_member_id]: settlement.amount_minor },
+        share_allocations: { [settlement.to_member_id]: settlement.amount_minor },
+      });
+      await refreshGroup(group.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to record settlement.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  function onSwitchGroup() {
+    window.localStorage.removeItem("parrly.groupId");
+    setGroup(null);
+    setError("");
+  }
+
+  if (loading) {
+    return <main className="grid min-h-screen place-items-center text-sm font-semibold text-[#74776d]">Loading your group…</main>;
   }
 
   return (
-    <main className="min-h-screen bg-[#f7f8f5] px-5 pb-10 text-[#171813] sm:px-8">
-      <nav className="mx-auto flex max-w-[1180px] items-center justify-between py-6">
-        <a className="flex items-center gap-2 text-xl font-black tracking-[-0.04em]" href="#">
+    <main className="min-h-screen bg-[#f7f8f5] px-5 pb-12 text-[#171813] sm:px-8">
+      <header className="mx-auto flex max-w-[1180px] items-center justify-between py-6">
+        <Link className="flex items-center gap-2 text-xl font-black tracking-[-0.04em]" href="/">
           <span className="grid h-8 w-8 place-items-center rounded-full bg-[#235c52] text-sm text-white">P</span>
           parrly
-        </a>
-        <div className="hidden items-center gap-8 text-sm font-semibold text-[#66695f] md:flex">
-          <a href="#how">How it works</a>
-          <a href="#features">Features</a>
-        </div>
-        <button onClick={copyLink} className="rounded-full border border-[#dfe1da] bg-white px-4 py-2 text-sm font-bold shadow-sm">
-          {copied ? "Link copied" : "Share group"}
-        </button>
-      </nav>
+        </Link>
+        {group && (
+          <button onClick={onSwitchGroup} className="rounded-full border border-[#dfe1da] bg-white px-4 py-2 text-sm font-bold">
+            Switch group
+          </button>
+        )}
+      </header>
 
-      <section className="mx-auto grid max-w-[1180px] gap-10 pt-10 lg:grid-cols-[1.08fr_.92fr] lg:items-center lg:pt-16">
-        <div className="max-w-[620px]">
-          <div className="mb-5 inline-flex rounded-full border border-[#dfe4da] bg-[#edf2e9] px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-[#3d665d]">
-            Easy going, even in a group
+      <div className="mx-auto max-w-[1180px]">
+        {error && (
+          <div role="alert" className="mb-5 rounded-2xl border border-[#f1c0b4] bg-[#fff0ec] px-4 py-3 text-sm font-semibold text-[#9b422e]">
+            {error}
           </div>
-          <h1 className="text-[clamp(3.5rem,7vw,6.8rem)] font-black leading-[0.86] tracking-[-0.065em]">
-            Split the bill.<br />
-            <span className="text-[#e66e50]">Not the mood.</span>
-          </h1>
-          <p className="mt-7 max-w-[520px] text-lg leading-8 text-[#686b61]">
-            Track shared expenses, settle balances, and get back to the good stuff. Made for trips, roommates, and your favourite people.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <button className="rounded-full bg-[#235c52] px-6 py-3.5 text-sm font-bold text-white shadow-[0_8px_24px_rgba(35,92,82,.18)]">
-              Create a group
-            </button>
-            <a href="#how" className="rounded-full border border-[#daddd3] bg-white px-6 py-3.5 text-sm font-bold">
-              See how it works
-            </a>
-          </div>
-        </div>
+        )}
 
-        <div className="relative mx-auto w-full max-w-[520px]">
-          <div className="absolute -left-5 top-16 h-28 w-28 rounded-full bg-[#e8eddd] blur-[1px]" />
-          <div className="relative rotate-[1deg] rounded-[28px] border border-[#dfe1da] bg-white p-5 shadow-[0_22px_70px_rgba(47,55,43,.12)] sm:p-7">
-            <div className="mb-6 flex items-center justify-between">
+        {!group ? (
+          <section className="mx-auto grid max-w-[920px] gap-10 py-12 md:grid-cols-[1.1fr_.9fr] md:items-center md:py-20">
+            <div>
+              <span className="inline-flex rounded-full border border-[#dfe4da] bg-[#edf2e9] px-3 py-1 text-xs font-bold uppercase tracking-[0.14em] text-[#3d665d]">Easy going, even in a group</span>
+              <h1 className="mt-5 text-6xl font-black leading-[0.9] tracking-[-0.06em] sm:text-7xl">Split the bill.<br /><span className="text-[#e66e50]">Not the mood.</span></h1>
+              <p className="mt-6 max-w-md text-lg leading-8 text-[#686b61]">Create a group to track shared expenses, see who owes what, and settle up without the awkwardness.</p>
+            </div>
+            <form onSubmit={onCreateGroup} className="rounded-[26px] border border-[#e1e3dc] bg-white p-6 shadow-[0_18px_60px_rgba(47,55,43,.08)] sm:p-8">
+              <h2 className="text-xl font-black">Start a group</h2>
+              <label htmlFor="group-name" className="mt-5 block text-sm font-bold">Group name</label>
+              <input id="group-name" required maxLength={120} value={groupName} onChange={(event) => setGroupName(event.target.value)} placeholder="e.g. Cabin weekend" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
+              <label htmlFor="currency" className="mt-4 block text-sm font-bold">Base currency</label>
+              <input id="currency" required minLength={3} maxLength={3} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} className="mt-2 w-24 rounded-xl border border-[#dfe1da] px-4 py-3 uppercase outline-none focus:border-[#235c52]" />
+              <button disabled={working} className="mt-6 w-full rounded-full bg-[#235c52] px-5 py-3.5 text-sm font-bold text-white disabled:opacity-60">{working ? "Creating…" : "Create your group"}</button>
+            </form>
+          </section>
+        ) : (
+          <section className="py-5">
+            <div className="flex flex-wrap items-end justify-between gap-5">
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#92958a]">Group</p>
-                <h2 className="mt-1 text-xl font-black">Lisbon long weekend</h2>
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#85887d]">Group dashboard</p>
+                <h1 className="mt-2 text-4xl font-black tracking-[-0.05em] sm:text-5xl">{group.name}</h1>
+                <p className="mt-2 text-sm font-semibold text-[#777a70]">{group.members.length} {group.members.length === 1 ? "member" : "members"} · {group.base_currency}</p>
               </div>
-              <div className="flex -space-x-2">
-                {people.map((person) => (
-                  <span key={person.name} className="grid h-9 w-9 place-items-center rounded-full border-2 border-white text-xs font-bold" style={{ background: person.color }}>
-                    {person.initial}
-                  </span>
-                ))}
+              <div className="rounded-2xl border border-[#e1e3dc] bg-white px-5 py-4">
+                <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#85887d]">Total spent</p>
+                <p className="mt-1 text-2xl font-black">{formatMoney(group.total_spent_minor, group.base_currency)}</p>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-[#f3f4ef] p-5">
-              <div className="mb-4 flex items-center justify-between text-sm">
-                <span className="font-bold">Add an expense</span>
-                <span className="rounded-full bg-white px-2.5 py-1 text-xs text-[#74776e]">Dinner</span>
-              </div>
-              <label className="text-xs font-bold text-[#888b80]" htmlFor="amount">Amount</label>
-              <div className="mt-1 flex items-center rounded-xl border border-[#dedfd7] bg-white px-4">
-                <span className="text-lg font-bold">$</span>
-                <input id="amount" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} className="min-w-0 flex-1 bg-transparent px-2 py-3 text-2xl font-black outline-none" />
-                <span className="text-sm font-bold text-[#92958a]">USD</span>
-              </div>
-            </div>
-
-            <div className="mt-5 space-y-3">
-              {people.map((person, index) => (
-                <div key={person.name} className="flex items-center justify-between rounded-xl border border-[#eceee7] px-3 py-2.5">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-8 w-8 place-items-center rounded-full text-xs font-bold" style={{ background: person.color }}>{person.initial}</span>
-                    <span className="text-sm font-bold">{person.name}</span>
+            <div className="mt-8 grid gap-5 lg:grid-cols-[1.1fr_.9fr]">
+              <article className="rounded-[24px] border border-[#e1e3dc] bg-white p-5 sm:p-7">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-xl font-black">Member balances</h2>
+                    <p className="mt-1 text-sm text-[#85887d]">Net position after expenses and payments</p>
                   </div>
-                  <span className="text-sm font-black">{format(split[index])}</span>
+                  <span className="rounded-full bg-[#f3f4ef] px-3 py-1 text-xs font-bold text-[#777a70]">{group.members.length} people</span>
                 </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
+                {group.members.length === 0 ? (
+                  <p className="mt-6 rounded-xl bg-[#f7f8f5] p-4 text-sm text-[#777a70]">Add your group members to start tracking balances.</p>
+                ) : (
+                  <div className="mt-5 divide-y divide-[#eff0eb]">
+                    {group.members.map((member: ParrlyMember, index) => {
+                      const balance = balances.get(member.id) ?? 0;
+                      return (
+                        <div key={member.id} className="flex items-center justify-between py-3">
+                          <div className="flex items-center gap-3">
+                            <span className="grid h-9 w-9 place-items-center rounded-full text-xs font-black" style={{ backgroundColor: ["#efb4a2", "#a7c9d6", "#c9c1a5", "#c7b5d8"][index % 4] }}>{member.display_name.slice(0, 1).toUpperCase()}</span>
+                            <span className="text-sm font-bold">{member.display_name}</span>
+                          </div>
+                          <span className={`text-sm font-black ${balance > 0 ? "text-[#235c52]" : balance < 0 ? "text-[#d26348]" : "text-[#777a70]"}`}>
+                            {balance > 0 ? "gets back " : balance < 0 ? "owes " : "settled "}
+                            {formatMoney(Math.abs(balance), group.base_currency)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </article>
 
-      <section id="features" className="mx-auto mt-24 grid max-w-[1180px] gap-4 md:grid-cols-3">
-        {[
-          ["01", "Any way you split", "Equal shares, exact amounts, weights, or percentages. Every cent lands where it should."],
-          ["02", "Everyone stays clear", "One live balance view shows who paid, who owes, and who has already settled up."],
-          ["03", "Less back-and-forth", "Parrly combines debts into the fewest transfers needed to make everyone even."],
-        ].map(([number, title, copy]) => (
-          <article key={title} className="rounded-[22px] border border-[#e1e3dc] bg-white p-6">
-            <span className="text-xs font-black text-[#e66e50]">{number}</span>
-            <h2 className="mt-8 text-xl font-black">{title}</h2>
-            <p className="mt-2 text-sm leading-6 text-[#74776d]">{copy}</p>
-          </article>
-        ))}
-      </section>
+              <article className="rounded-[24px] bg-[#235c52] p-5 text-white sm:p-7">
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/65">The easy part</p>
+                <h2 className="mt-2 text-xl font-black">Suggested settlements</h2>
+                <p className="mt-1 text-sm text-white/70">A few transfers to make everyone even.</p>
+                {group.suggested_settlements.length === 0 ? (
+                  <p className="mt-6 rounded-xl bg-white/10 p-4 text-sm font-semibold">{group.members.length < 2 ? "Add at least two members to start settling expenses." : "Everyone is all settled up. Nice."}</p>
+                ) : (
+                  <div className="mt-5 space-y-3">
+                    {group.suggested_settlements.map((settlement) => (
+                      <div key={`${settlement.from_member_id}-${settlement.to_member_id}`} className="rounded-2xl bg-white/10 p-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="text-sm font-bold">{memberNames.get(settlement.from_member_id)} <span className="text-white/60">pays</span> {memberNames.get(settlement.to_member_id)}</p>
+                          <p className="shrink-0 text-sm font-black">{formatMoney(settlement.amount_minor, group.base_currency)}</p>
+                        </div>
+                        <button disabled={working} onClick={() => onRecordSettlement(settlement)} className="mt-3 rounded-full bg-white px-4 py-2 text-xs font-black text-[#235c52] disabled:opacity-60">
+                          Mark as paid
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </article>
+            </div>
+
+            <form onSubmit={onAddMember} className="mt-5 flex flex-wrap items-end gap-3 rounded-[22px] border border-[#e1e3dc] bg-white p-5">
+              <div className="min-w-[220px] flex-1">
+                <label htmlFor="member-name" className="text-sm font-bold">Add a member</label>
+                <input id="member-name" required maxLength={80} value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Their name" className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[#235c52]" />
+              </div>
+              <button disabled={working} className="rounded-full bg-[#235c52] px-5 py-3.5 text-sm font-bold text-white disabled:opacity-60">{working ? "Saving…" : "Add member"}</button>
+            </form>
+          </section>
+        )}
+      </div>
     </main>
   );
 }
