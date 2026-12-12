@@ -245,6 +245,17 @@ def rotate_group_share_token(session: Session, group_id: str) -> Group:
     return group
 
 
+def rotate_group_access_token(session: Session, group_id: str) -> tuple[Group, str]:
+    access_token = token_urlsafe(32)
+    with _atomic(session):
+        group = _require_group(session, group_id)
+        if group.access_token_hash is None:
+            raise RepositoryError("Group owner access has not been claimed")
+        group.access_token_hash = sha256(access_token.encode("utf-8")).hexdigest()
+        session.flush()
+    return group, access_token
+
+
 def update_group_settings(
     session: Session,
     group_id: str,

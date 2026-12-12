@@ -12,6 +12,7 @@ import { ChecklistBoard } from "@/components/ChecklistBoard";
 import { GroupMembersPanel } from "@/components/GroupMembersPanel";
 import { GroupNotesBoard } from "@/components/GroupNotesBoard";
 import {
+  discardBlockedOfflineMutation,
   OfflineQueuedError,
   getOfflineSyncState,
   subscribeOfflineSync,
@@ -48,7 +49,9 @@ export default function Home() {
     pending: 0,
     syncing: false,
     error: null,
+    blockedMutationId: null,
   });
+  const [isOnline, setIsOnline] = useState(true);
   const previousPending = useRef(0);
 
   const refreshGroup = useCallback(async (groupId: string) => {
@@ -75,14 +78,19 @@ export default function Home() {
     };
     const unsubscribe = subscribeOfflineSync(applyOfflineState);
     const onOnline = () => {
+      setIsOnline(true);
       void syncOfflineMutations();
     };
+    const onOffline = () => setIsOnline(false);
+    const onlineCheck = window.setTimeout(() => setIsOnline(navigator.onLine), 0);
     window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
     void getOfflineSyncState().then(applyOfflineState).catch((cause: unknown) => {
       setOfflineState({
         pending: 0,
         syncing: false,
         error: cause instanceof Error ? cause.message : "Offline storage is unavailable.",
+        blockedMutationId: null,
       });
     });
     void syncOfflineMutations();
@@ -128,6 +136,8 @@ export default function Home() {
       active = false;
       unsubscribe();
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      window.clearTimeout(onlineCheck);
     };
   }, [refreshGroup]);
 
@@ -277,6 +287,21 @@ export default function Home() {
     }
   }
 
+  async function onRotateOwnerAccess() {
+    if (!group || !window.confirm("Replace this group's owner access key? Other saved owner sessions using the old key will lose access.")) return;
+    setWorking(true);
+    setError("");
+    try {
+      const rotated = await parrlyApi.rotateOwnerAccess(group.id);
+      window.localStorage.setItem(`parrly.access.${group.id}`, rotated.access_token);
+      await refreshGroup(group.id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to rotate the owner access key.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
   if (loading) {
     return <main className="app-shell grid place-items-center text-sm font-semibold text-[#74776d]">Loading your group…</main>;
   }
@@ -306,18 +331,45 @@ export default function Home() {
             {error}
           </div>
         )}
-        {(offlineState.pending > 0 || offlineState.error) && (
+        {(!isOnline || offlineState.pending > 0 || offlineState.error) && (
           <div
             role={offlineState.error ? "alert" : "status"}
+            aria-live={offlineState.error ? "assertive" : "polite"}
+            aria-atomic="true"
             className={`mb-5 rounded-2xl border px-4 py-3 text-sm font-semibold ${offlineState.error ? "border-[#f1c0b4] bg-[#fff0ec] text-[#9b422e]" : "accent-soft border-[var(--accent)]"}`}
           >
-            {offlineState.syncing
+            {!isOnline
+              ? `You’re offline.${offlineState.pending > 0 ? ` ${offlineState.pending} change${offlineState.pending === 1 ? "" : "s"} are saved on this device.` : " Changes will be queued on this device."}`
+              : offlineState.syncing
               ? `Syncing ${offlineState.pending} saved change${offlineState.pending === 1 ? "" : "s"}…`
               : offlineState.error
                 ? offlineState.pending > 0
                   ? `${offlineState.error} ${offlineState.pending} change${offlineState.pending === 1 ? "" : "s"} remain saved on this device.`
                   : offlineState.error
                 : `${offlineState.pending} change${offlineState.pending === 1 ? "" : "s"} saved on this device and waiting to sync.`}
+            {isOnline && offlineState.pending > 0 && !offlineState.syncing && (
+              <button
+                type="button"
+                className="ml-3 underline underline-offset-2"
+                onClick={() => {
+                  if (offlineState.blockedMutationId) {
+                    if (!window.confirm("Discard the blocked saved change? This cannot be undone; later queued changes will then be allowed to sync.")) return;
+                    void discardBlockedOfflineMutation(offlineState.blockedMutationId)
+                      .then((state) => {
+                        setOfflineState(state);
+                        return syncOfflineMutations();
+                      })
+                      .catch((cause: unknown) => setError(
+                        cause instanceof Error ? cause.message : "Unable to discard the blocked change.",
+                      ));
+                  } else {
+                    void syncOfflineMutations();
+                  }
+                }}
+              >
+                {offlineState.blockedMutationId ? "Discard blocked change" : "Retry sync"}
+              </button>
+            )}
           </div>
         )}
 
@@ -518,14 +570,14 @@ export default function Home() {
             {groupTab === "logistics" && (
               <div className="mt-6 space-y-5">
                 <ChecklistBoard
-                  key={`${group.id}:${group.checklist_items.map((item) => `${item.id}-${item.version}`).join(",")}`}
+                  key={`checklist:${group.id}:${group.checklist_items.map((item) => `${item.id}-${item.version}`).join(",")}`}
                   group={group}
                   readOnly={group.archived}
                   onChanged={() => refreshGroup(group.id)}
                   onError={setError}
                 />
                 <GroupNotesBoard
-                  key={`${group.id}:${group.notes.map((note) => `${note.id}-${note.version}`).join(",")}`}
+                  key={`notes:${group.id}:${group.notes.map((note) => `${note.id}-${note.version}`).join(",")}`}
                   group={group}
                   readOnly={group.archived}
                   onChanged={() => refreshGroup(group.id)}
@@ -580,7 +632,15 @@ export default function Home() {
       )}
       {group && shareOpen && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17201dcc] p-4">
-          <section aria-labelledby="share-group-title" className="surface-panel my-auto w-full max-w-[420px] rounded-[26px] p-6 text-center">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="share-group-title"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setShareOpen(false);
+            }}
+            className="surface-panel my-auto w-full max-w-[420px] rounded-[26px] p-6 text-center"
+          >
             <h2 id="share-group-title" className="text-2xl font-black">Invite to {group.name}</h2>
             <p className="mt-2 text-sm text-[#777a70]">The link allows read-only preview and joining. Rotating it revokes the current invite.</p>
             <div className="mx-auto mt-5 w-fit rounded-xl border border-[#eff0eb] bg-white p-3">
@@ -592,6 +652,7 @@ export default function Home() {
               <button type="button" onClick={() => void onCopyInviteLink()} className="accent-action rounded-full px-5 py-3 text-sm font-bold">{linkCopied ? "Copied" : "Copy invite link"}</button>
             </div>
             {!group.archived && group.access_level === "owner" && <button type="button" disabled={working} onClick={() => void onRotateInvite()} className="mt-4 text-xs font-bold text-[#9b422e] disabled:opacity-50">Revoke and rotate invite link</button>}
+            {!group.archived && group.access_level === "owner" && <button type="button" disabled={working} onClick={() => void onRotateOwnerAccess()} className="mt-3 block w-full text-xs font-bold text-[#9b422e] disabled:opacity-50">Rotate owner access key</button>}
           </section>
         </div>
       )}

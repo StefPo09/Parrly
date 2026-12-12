@@ -187,6 +187,11 @@ export const parrlyApi = {
     request<{ id: string; share_token: string }>(`/api/groups/${groupId}/invite/rotate`, {
       method: "POST",
     }),
+  rotateOwnerAccess: (groupId: string) =>
+    request<{ id: string; access_token: string }>(
+      `/api/groups/${groupId}/access/owner/rotate`,
+      { method: "POST" },
+    ),
   cloneGroup: (groupId: string, name?: string) =>
     request<ParrlyGroup>(`/api/groups/${groupId}/clone`, {
       method: "POST",

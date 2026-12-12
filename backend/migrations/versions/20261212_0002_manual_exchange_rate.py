@@ -23,8 +23,10 @@ def upgrade() -> None:
     with op.batch_alter_table("transactions") as batch_op:
         batch_op.create_check_constraint(
             "ck_transactions_exchange_rate_override",
-            "exchange_rate_override IN (0, 1)",
+            "exchange_rate_override IN (false, true)",
         )
+
+
 def downgrade() -> None:
     with op.batch_alter_table("transactions") as batch_op:
         batch_op.drop_constraint("ck_transactions_exchange_rate_override", type_="check")

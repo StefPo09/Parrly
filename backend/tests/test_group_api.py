@@ -42,6 +42,9 @@ class CredentialTestClient(TestClient):
             elif method.upper() == "POST" and len(parts) == 4 and parts[:2] == ["api", "share"] and parts[3] == "members":
                 if payload.get("access_token"):
                     self.credentials[payload["group_id"]] = payload["access_token"]
+            elif method.upper() == "POST" and path.endswith("/access/owner/rotate"):
+                if payload.get("access_token"):
+                    self.credentials[parts[2]] = payload["access_token"]
         return response
 
 
@@ -232,6 +235,21 @@ def test_group_access_requires_scoped_credential_and_invites_are_read_join_only(
     assert rotated.json()["share_token"] != created["share_token"]
     assert client.get(f"/api/share/{created['share_token']}").status_code == 404
     assert client.get(f"/api/share/{rotated.json()['share_token']}").status_code == 200
+
+    rotated_owner = client.post(
+        f"/api/groups/{group_id}/access/owner/rotate",
+        headers=owner_headers,
+    )
+    assert rotated_owner.status_code == 200
+    assert rotated_owner.json()["access_token"] != created["access_token"]
+    assert client.get(f"/api/groups/{group_id}", headers=owner_headers).status_code == 403
+    rotated_owner_headers = {
+        "Authorization": f"Bearer {rotated_owner.json()['access_token']}",
+    }
+    assert client.get(
+        f"/api/groups/{group_id}",
+        headers=rotated_owner_headers,
+    ).status_code == 200
 
     other_group = client.post("/api/groups", json={"name": "Other ledger"}).json()
     cross_group = client.get(
@@ -726,4 +744,9 @@ def test_local_frontend_on_fallback_port_is_allowed_by_cors(client: TestClient):
     )
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:3001"
-    assert "x-client-mutation-id" in response.headers["access-control-allow-headers"]
+    assert "x-client-mutation-id" in response.headers["access-control-allow-headers"].lower()
+
+
+def test_health_and_readiness_endpoints(client: TestClient):
+    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/ready").json() == {"status": "ready"}

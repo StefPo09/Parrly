@@ -78,10 +78,32 @@ export function SettlementForm({ group, initialPayment, onCancel, onSaved }: Set
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17201dcc] p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settlement-dialog-title"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onCancel();
+        if (event.key === "Tab") {
+          const focusable = event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+          );
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last?.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first?.focus();
+          }
+        }
+      }}
+      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-[#17201dcc] p-4"
+    >
       <form onSubmit={submit} className="surface-panel my-auto w-full max-w-[480px] rounded-[26px] p-6 sm:p-7">
         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#85887d]">Settlement</p>
-        <h2 className="mt-1 text-2xl font-black tracking-[-0.04em]">
+        <h2 id="settlement-dialog-title" className="mt-1 text-2xl font-black tracking-[-0.04em]">
           {initialPayment ? "Confirm suggested settlement" : "Record a payment"}
         </h2>
         {initialPayment && (
@@ -116,7 +138,7 @@ export function SettlementForm({ group, initialPayment, onCancel, onSaved }: Set
         <input id="payment-description" required maxLength={160} value={description} onChange={(event) => setDescription(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 outline-none focus:border-[var(--accent)]" />
 
         <label htmlFor="payment-amount" className="mt-4 block text-sm font-bold">Amount · {group.base_currency}</label>
-        <input id="payment-amount" required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" className="money-amount mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 text-xl font-black outline-none focus:border-[var(--accent)]" />
+        <input id="payment-amount" autoFocus required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0.00" className="money-amount mt-2 w-full rounded-xl border border-[#dfe1da] px-4 py-3 text-xl font-black outline-none focus:border-[var(--accent)]" />
         <p className="mt-2 text-xs text-[#85887d]">This payment will update balances by <span className="money-amount">{amount && parseMoneyToMinorUnits(amount, group.base_currency) ? formatMoney(parseMoneyToMinorUnits(amount, group.base_currency) ?? 0, group.base_currency) : "the entered amount"}</span>.</p>
 
         <div className="mt-6 flex justify-end gap-3">

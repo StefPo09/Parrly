@@ -2,6 +2,7 @@ export type OfflineSyncState = {
   pending: number;
   syncing: boolean;
   error: string | null;
+  blockedMutationId: string | null;
 };
 
 type QueuedMutation = {
@@ -21,6 +22,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 let syncing = false;
 let syncError: string | null = null;
+let blockedMutationId: string | null = null;
 let activeSync: Promise<OfflineSyncState> | null = null;
 
 export class OfflineQueuedError extends Error {
@@ -94,6 +96,7 @@ async function announceState(): Promise<OfflineSyncState> {
     pending: (await listMutations()).length,
     syncing,
     error: syncError,
+    blockedMutationId,
   };
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent<OfflineSyncState>(STATE_EVENT, { detail: state }));
@@ -123,7 +126,7 @@ export async function queueOfflineMutation(
     createdAt: new Date().toISOString(),
   };
   await storeMutation(mutation);
-  syncError = null;
+  if (!blockedMutationId) syncError = null;
   await announceState();
 }
 
@@ -141,6 +144,16 @@ export function getOfflineSyncState(): Promise<OfflineSyncState> {
   return announceState();
 }
 
+export async function discardBlockedOfflineMutation(id: string): Promise<OfflineSyncState> {
+  if (!blockedMutationId || blockedMutationId !== id) {
+    throw new Error("The blocked offline change is no longer available.");
+  }
+  await removeMutation(id);
+  blockedMutationId = null;
+  syncError = null;
+  return announceState();
+}
+
 export function subscribeOfflineSync(
   listener: (state: OfflineSyncState) => void,
 ): () => void {
@@ -153,11 +166,13 @@ export function subscribeOfflineSync(
 
 export function syncOfflineMutations(): Promise<OfflineSyncState> {
   if (activeSync) return activeSync;
+  if (blockedMutationId) return announceState();
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return announceState().catch((error: unknown) => ({
       pending: 0,
       syncing: false,
       error: error instanceof Error ? error.message : "Unable to read offline changes.",
+      blockedMutationId,
     }));
   }
   activeSync = (async () => {
@@ -190,6 +205,9 @@ export function syncOfflineMutations(): Promise<OfflineSyncState> {
         }
         if (!response.ok && !(mutation.method === "DELETE" && response.status === 404)) {
           syncError = await responseError(response);
+          if (response.status >= 400 && response.status < 500) {
+            blockedMutationId = mutation.id;
+          }
           break;
         }
         await removeMutation(mutation.id);
@@ -208,6 +226,7 @@ export function syncOfflineMutations(): Promise<OfflineSyncState> {
         pending: 0,
         syncing: false,
         error: error instanceof Error ? error.message : "Unable to read offline changes.",
+        blockedMutationId,
       };
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent<OfflineSyncState>(STATE_EVENT, { detail: state }));
