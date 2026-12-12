@@ -14,21 +14,12 @@ This keeps joining easy, but a lost browser profile has no recovery path, sharin
 | Add a managed OpenID Connect provider | Provider handles passwords, MFA, and recovery; application can bind stable subject IDs to members | Vendor/configuration dependency; token validation and account lifecycle must be implemented correctly; adds friction for guests |
 | Build first-party accounts | Full control of account UX and data model | Parrly becomes responsible for password security, reset, verification, MFA decisions, abuse controls, and sensitive account data |
 
-## Suggested product model (not yet a final provider choice)
+## Decision for the current product scope
 
-- Preserve anonymous invite preview and a guest-join path. Do not force every expense participant to register.
-- Let a guest optionally claim/link their member entry after authenticating. Account identity should not create a duplicate member.
-- Start with three group roles: owner, editor, and viewer. Keep owner-only lifecycle actions distinct; do not imply that current capability credentials already provide these individual roles.
-- Define owner recovery/transfer and member removal/history retention before shipping accounts.
-- Treat offline device sessions as revocable local sessions. Keep queued changes visible if their account is signed out or access is revoked; never silently replay under another identity.
-- Avoid storing long-lived provider refresh tokens in browser local storage. Choose an architecture that supports the existing Next.js proxy, CSRF protections, and offline behavior (for example, short-lived API access plus a protected server session where practical).
+Keep the existing account-free, group-scoped capability model. Do not add individual accounts, account linking, or viewer/editor roles in this roadmap. This preserves frictionless invite joining and offline use without introducing an identity provider, account recovery process, or an unreviewed migration of existing groups. The current owner/member distinction remains: owners manage group lifecycle and access; joined members can edit shared group data.
 
-## Decisions required before implementation
+This is an explicit scope decision, not a claim that the current model provides personal identity or per-member read-only access. The known trade-offs remain: lost browser credentials cannot be recovered, credentials are bearer secrets in browser storage, and a member can share their credential. Continue to hash credentials server-side, scope them to a group, keep owner-only actions separate, and retain revocation/rotation.
 
-1. Select the auth provider/strategy (managed OIDC vs. first-party accounts).
-2. Decide whether email/phone verification or MFA is required.
-3. Confirm the guest-to-account linking flow and whether unauthenticated guests can continue editing.
-4. Approve the initial owner/editor/viewer permissions and owner recovery/transfer behavior.
-5. Decide how to migrate/revoke existing owner/member capabilities without locking out groups.
+Revisit individual accounts only when account recovery or per-person access is a confirmed product requirement. Before that implementation, decide the provider, verification/MFA policy, guest linking, role permissions, owner recovery/transfer, and migration behavior together; do not silently infer them from the current capabilities.
 
-No identity provider, password policy, contact requirement, or role behavior is selected by this brief. Implementation should wait for these product decisions.
+The existing implementation and tests cover scoped credentials, invite preview/join, owner-only access management, credential rotation/revocation, and shared member editing (`backend/tests/test_group_api.py`).
