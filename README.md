@@ -135,7 +135,8 @@ Run the frontend core unit tests from the frontend directory:
 
 ```powershell
 cd frontend
-npm exec --yes --package=tsx -- tsx --test src/core/splits.test.ts src/core/settle.test.ts src/lib/parrly.test.ts src/lib/csvExport.test.ts src/lib/groupReports.test.ts src/lib/offlineQueue.test.ts src/lib/offlineQueue.sync.test.ts src/lib/parrly.auth.test.ts
+npm ci
+npm run test:unit
 ```
 
 The backend tests include API integration flows for group creation, members, expenses, settlements, checklist/notes, access control, and zeroed balances after recording payment. The frontend sync tests exercise IndexedDB replay and keep permanent client errors blocked until the user explicitly discards the failed change.
@@ -151,6 +152,8 @@ py -m pytest tests/test_postgres_integration.py
 ```
 
 The test refuses database names not ending in `_test` and deletes only the group it creates.
+
+GitHub Actions runs the backend suite against PostgreSQL 16 after applying migrations. Its frontend job runs lint, type-checking, unit tests, the production build, and the Playwright browser flow.
 
 Run the mobile browser workflow and keyboard-dialog checks (install the browser once if needed):
 

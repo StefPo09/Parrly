@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:unit": "tsx --test src/core/splits.test.ts src/core/settle.test.ts src/lib/parrly.test.ts src/lib/csvExport.test.ts src/lib/groupReports.test.ts src/lib/offlineQueue.test.ts src/lib/offlineQueue.sync.test.ts src/lib/parrly.auth.test.ts"
   },
   "dependencies": {
     "next": "16.5.1",
@@ -26,6 +27,7 @@
     "eslint-config-next": "16.5.1",
     "fake-indexeddb": "^6.2.9",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }
