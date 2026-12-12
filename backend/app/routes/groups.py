@@ -32,6 +32,7 @@ from ..repositories import (
     fetch_group_total_spent,
     rename_member,
     revoke_member_access,
+    rotate_group_access_token,
     rotate_group_share_token,
     update_group_settings,
     update_checklist_item,
@@ -415,6 +416,18 @@ def post_rotate_invite(group_id: str, session: Session = Depends(get_db)):
     except RepositoryError as error:
         _raise_repository_error(error)
     return {"id": group.id, "share_token": group.share_token}
+
+
+@router.post(
+    "/groups/{group_id}/access/owner/rotate",
+    dependencies=[Depends(require_group_owner)],
+)
+def post_rotate_owner_access(group_id: str, session: Session = Depends(get_db)):
+    try:
+        group, access_token = rotate_group_access_token(session, group_id)
+    except RepositoryError as error:
+        _raise_repository_error(error)
+    return {"id": group.id, "access_token": access_token}
 
 
 @router.post(

@@ -19,7 +19,7 @@ Parrly is a group-expense tracking application for trips, roommates, couples, an
 - Shareable invite links with a group preview and account-free guest joining.
 - A group Logistics section with categorized checklists, assignees and progress, pinned practical notes, member status, CSV export, and safe member removal that preserves ledger history.
 - Offline queue and reconnect replay for transaction, checklist, and note mutations. Logistics creates are idempotent; stale checklist/note edits are reported as conflicts instead of silently overwriting newer changes.
-- Group-scoped capability credentials for API access, one-time claiming of legacy groups, and invite-link rotation. Invite links are read-only until someone joins; joining grants group-wide editing access to that browser.
+- Group-scoped capability credentials for API access, one-time claiming of legacy groups, invite-link rotation, and owner-key rotation. Invite links are read-only until someone joins; joining grants group-wide editing access to that browser.
 - FastAPI endpoints for protected group, member, transaction, checklist, note, split, and balance operations.
 
 Account authentication and live exchange-rate lookup are still being built. Parrly currently uses group-scoped capability credentials instead of individual accounts: a group-owner credential is returned once at creation, and a guest who joins through an invite receives a group-scoped member credential. Credentials are stored in browser local storage and only their SHA-256 hashes are persisted by the backend. Invite links provide read-only previews and joining; joining grants group-wide editing access to that browser. Existing groups without a credential can be claimed once by someone holding the current invite; claiming rotates and invalidates that link. The limited owner/member distinction reserves invite rotation, group archive/clone, member removal, and guest-access revocation for the owner credential; members can edit shared ledger and logistics data. Parrly does not provide individual read/edit roles or account recovery. Treat access to the browser profile and invite link as access to the group.
@@ -83,7 +83,7 @@ python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 
 In Git Bash, activate the environment with `source .venv/Scripts/activate`—the `.\.venv\Scripts\Activate.ps1` command is PowerShell-only.
 
-Keep the terminal open while the server runs. Open `http://127.0.0.1:8001/health`; it should return `{"status":"ok"}`. Use the same address with `/docs` for the interactive API docs. Port `8001` avoids Windows denying access to port `8000`; if it is also unavailable, choose another port such as `8080` and use that port in the URL.
+Keep the terminal open while the server runs. Open `http://127.0.0.1:8001/health`; it should return `{"status":"ok"}`. Open `/ready` to verify the database and core schema are available. Use the same address with `/docs` for the interactive API docs. Port `8001` avoids Windows denying access to port `8000`; if it is also unavailable, choose another port such as `8080` and use that port in the URL.
 
 Do not run `python run.py`—there is no `run.py` in this project. Start the server with the `python -m uvicorn app.main:app ...` command above.
 
@@ -95,7 +95,7 @@ If PowerShell blocks virtual-environment activation, skip activation and run the
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-The default SQLite database is `backend/parrly.db` (the working directory must be `backend` when running migrations or the server). For the PowerShell command above, the health check is at `http://localhost:8000/health`; interactive API documentation is at `http://localhost:8000/docs`.
+The default SQLite database is `backend/parrly.db` (the working directory must be `backend` when running migrations or the server). For the PowerShell command above, the health check is at `http://localhost:8000/health`; readiness is at `http://localhost:8000/ready`; interactive API documentation is at `http://localhost:8000/docs`.
 
 ### Frontend
 
@@ -135,10 +135,20 @@ Run the frontend core unit tests from the frontend directory:
 
 ```powershell
 cd frontend
-npm exec --yes --package=tsx -- tsx --test src/core/splits.test.ts src/core/settle.test.ts src/lib/parrly.test.ts src/lib/offlineQueue.test.ts src/lib/offlineQueue.sync.test.ts src/lib/parrly.auth.test.ts
+npm exec --yes --package=tsx -- tsx --test src/core/splits.test.ts src/core/settle.test.ts src/lib/parrly.test.ts src/lib/csvExport.test.ts src/lib/groupReports.test.ts src/lib/offlineQueue.test.ts src/lib/offlineQueue.sync.test.ts src/lib/parrly.auth.test.ts
 ```
 
-The backend tests include end-to-end API flows for group creation, members, expenses, settlements, checklist/notes, access control, and zeroed balances after recording payment. The frontend sync tests exercise IndexedDB replay, credential forwarding, and retained conflict retries.
+The backend tests include API integration flows for group creation, members, expenses, settlements, checklist/notes, access control, and zeroed balances after recording payment. The frontend sync tests exercise IndexedDB replay and keep permanent client errors blocked until the user explicitly discards the failed change.
+
+Run the mobile browser workflow and keyboard-dialog checks (install the browser once if needed):
+
+```powershell
+cd frontend
+npx playwright install chromium
+npm run test:e2e
+```
+
+The browser test covers group setup, member management, offline checklist replay, the credential header, mobile layout interactions, and keyboard dismissal of expense/payment dialogs.
 
 Run the frontend production build:
 
@@ -148,3 +158,19 @@ npm run build
 ```
 
 To apply future database revisions, run `py -m alembic upgrade head` from `backend/`.
+
+## Production operations
+
+For production, use a managed PostgreSQL database and set `DATABASE_URL` to a SQLAlchemy URL such as `postgresql+psycopg://user:password@host:5432/parrly`. Install backend dependencies from `requirements.txt`, run migrations once as a deployment step with `py -m alembic upgrade head`, then run Uvicorn behind a TLS-terminating reverse proxy (for example, `py -m uvicorn app.main:app --host 0.0.0.0 --port 8000`) without `--reload`. Keep database credentials in the hosting platform's secret manager; do not put real credentials in source control or checked-in environment files.
+
+Set `PARRLY_ENVIRONMENT=production` and `PARRLY_ALLOWED_ORIGINS` to a comma-separated allowlist of the deployed web origins (for example, `https://parrly.example`). Production startup fails if the allowlist is missing. The local development origins and localhost port fallback are enabled only outside production. Configure the frontend's `PARRLY_API_URL` to the backend address reachable by the Next.js server. `/health` is a liveness check; `/ready` checks database access and that the core group schema exists.
+
+Back up the database on a schedule, retain encrypted copies outside the application host, and test restoration before relying on backups. For PostgreSQL, use the platform's managed backup service or `pg_dump`/`pg_restore`. For local SQLite development, stop the backend and create a consistent backup from `backend/`:
+
+```powershell
+py scripts\backup_sqlite.py parrly.db backups\parrly-backup.db
+```
+
+The script uses SQLite's online backup API and validates the resulting file. To restore, stop the backend, preserve the current database, replace `parrly.db` with a verified backup, then restart and check `/ready`. Do not use the SQLite helper for PostgreSQL.
+
+Group credentials remain bearer secrets stored in browser `localStorage`; browser-profile or same-origin script access can expose them. Owner access keys can now be rotated from the invite dialog, which immediately invalidates the previous owner key. This does not protect against XSS or replace account authentication; keep dependencies updated and deploy only over HTTPS.

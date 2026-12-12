@@ -287,6 +287,20 @@ export function ExpenseForm({ group, transaction, onCancel, onSaved }: ExpenseFo
       aria-labelledby="expense-composer-title"
       onKeyDown={(event) => {
         if (event.key === "Escape") onCancel();
+        if (event.key === "Tab") {
+          const focusable = event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+          );
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last?.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first?.focus();
+          }
+        }
       }}
       className="fixed inset-0 z-50 flex items-stretch justify-center overflow-y-auto bg-[#17201dcc] p-0 sm:items-center sm:p-4 lg:justify-end"
     >

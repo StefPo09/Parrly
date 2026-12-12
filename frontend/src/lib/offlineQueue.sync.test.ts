@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  discardBlockedOfflineMutation,
   getOfflineSyncState,
   queueOfflineMutation,
   syncOfflineMutations,
@@ -52,12 +53,28 @@ test("offline mutations replay with group credentials and retain conflicts for r
       "PATCH",
       JSON.stringify({ title: "Updated", expected_version: 1 }),
     );
+    await queueOfflineMutation(
+      "/api/groups/group-1/notes",
+      "POST",
+      JSON.stringify({
+        title: "Next note",
+        body: "Following change",
+        client_id: "bdcfec3f-c93d-46c0-a116-82485d9b21bd",
+      }),
+    );
     responseStatus = 409;
     const conflict = await syncOfflineMutations();
-    assert.equal(conflict.pending, 1);
+    assert.equal(conflict.pending, 2);
+    assert.ok(conflict.blockedMutationId);
     assert.match(conflict.error ?? "", /changed since/i);
 
     responseStatus = 200;
+    const fetchesBeforeRetry = receivedHeaders.length;
+    const held = await syncOfflineMutations();
+    assert.equal(held.pending, 2);
+    assert.equal(receivedHeaders.length, fetchesBeforeRetry);
+
+    await discardBlockedOfflineMutation(conflict.blockedMutationId!);
     const retried = await syncOfflineMutations();
     assert.equal(retried.pending, 0);
     assert.equal((await getOfflineSyncState()).pending, 0);
