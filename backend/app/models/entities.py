@@ -129,7 +129,7 @@ class Transaction(Base):
             name="ck_transactions_exchange_rate_positive",
         ),
         CheckConstraint(
-            "exchange_rate_override IN (0, 1)",
+            "exchange_rate_override IN (false, true)",
             name="ck_transactions_exchange_rate_override",
         ),
         CheckConstraint(

@@ -122,6 +122,10 @@ The Alembic migrations create:
 
 The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. For non-base expenses, the expense form accepts a manual rate expressed as one transaction-currency unit to group-base units; Parrly does not fetch rates. Members with transaction history cannot be deleted; there is no member-delete endpoint, so old allocations remain attached to their original member. The dashboard persists the current group ID and latest group snapshot in browser local storage. The group’s invite token is used in `/join/<token>` links; invitees can preview the group and join under a display name without an account. Invitees can read the group preview before joining; a successful join returns a group-scoped editing credential. Credentials are stored in browser local storage, so anyone with access to that browser profile can use the credential. Group-wide editing remains shared among members; account login and individual read/edit roles are not implemented. The creator can revoke a link-joined member’s credential without deleting their ledger history.
 
+## Current product-scope decisions
+
+Keep account-free, group-scoped capabilities and owner/member permissions; do not add personal accounts or per-member viewer roles until recovery or individual access is a confirmed requirement. Keep exchange rates manually entered and saved with each transaction; do not make expense entry depend on a rate provider. See [identity and member access](docs/identity-access-options.md) and [exchange-rate integration](docs/exchange-rate-options.md) for the decisions, trade-offs, and conditions for revisiting them.
+
 ## Tests and checks
 
 Run the backend tests:
@@ -135,10 +139,25 @@ Run the frontend core unit tests from the frontend directory:
 
 ```powershell
 cd frontend
-npm exec --yes --package=tsx -- tsx --test src/core/splits.test.ts src/core/settle.test.ts src/lib/parrly.test.ts src/lib/csvExport.test.ts src/lib/groupReports.test.ts src/lib/offlineQueue.test.ts src/lib/offlineQueue.sync.test.ts src/lib/parrly.auth.test.ts
+npm ci
+npm run test:unit
 ```
 
 The backend tests include API integration flows for group creation, members, expenses, settlements, checklist/notes, access control, and zeroed balances after recording payment. The frontend sync tests exercise IndexedDB replay and keep permanent client errors blocked until the user explicitly discards the failed change.
+
+The optional PostgreSQL integration test runs against a disposable database after migrations. Set `DATABASE_URL` to a test database whose name ends in `_test`, apply migrations, then enable the guard and run the test:
+
+```powershell
+cd backend
+$env:DATABASE_URL = "postgresql+psycopg://postgres:postgres@localhost:5432/parrly_test"
+$env:PARRLY_RUN_POSTGRES_INTEGRATION = "1"
+py -m alembic upgrade head
+py -m pytest tests/test_postgres_integration.py
+```
+
+The test refuses database names not ending in `_test` and deletes only the group it creates.
+
+On GitHub pushes and pull requests, Actions runs the backend suite against PostgreSQL 16 after applying migrations. Its frontend job runs lint, type-checking, unit tests, the production build, and the Playwright browser flow.
 
 Run the mobile browser workflow and keyboard-dialog checks (install the browser once if needed):
 
