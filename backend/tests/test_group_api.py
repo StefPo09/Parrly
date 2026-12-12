@@ -66,7 +66,13 @@ def client() -> Generator[CredentialTestClient, None, None]:
 
     def override_get_db():
         with Session(engine, expire_on_commit=False) as session:
-            yield session
+            try:
+                yield session
+            except Exception:
+                session.rollback()
+                raise
+            else:
+                session.commit()
 
     app.dependency_overrides[get_db] = override_get_db
     with CredentialTestClient(app) as test_client:

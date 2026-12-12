@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.engine import make_url
 
-from app.database import DATABASE_URL, SessionLocal, get_db
+from app.database import DATABASE_URL, SessionLocal
 from app.main import app
 from app.models import Group
 
@@ -26,20 +26,8 @@ def postgres_client() -> Generator[TestClient, None, None]:
         pytest.skip("Set PARRLY_RUN_POSTGRES_INTEGRATION=1 to run disposable PostgreSQL tests")
     _assert_disposable_test_database()
 
-    def override_get_db():
-        with SessionLocal() as session:
-            yield session
-
-    previous_override = app.dependency_overrides.get(get_db)
-    app.dependency_overrides[get_db] = override_get_db
-    try:
-        with TestClient(app) as client:
-            yield client
-    finally:
-        if previous_override is None:
-            app.dependency_overrides.pop(get_db, None)
-        else:
-            app.dependency_overrides[get_db] = previous_override
+    with TestClient(app) as client:
+        yield client
 
 
 def test_postgres_group_expense_settlement_and_logistics_round_trip(
