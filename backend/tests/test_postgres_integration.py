@@ -3,13 +3,13 @@ from collections.abc import Generator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from sqlalchemy.engine import make_url
 
 from app.database import DATABASE_URL, SessionLocal
 from app.main import app
-from app.models import Group
+from app.models import Group, Transaction
 
 
 def _assert_disposable_test_database() -> None:
@@ -110,6 +110,9 @@ def test_postgres_group_expense_settlement_and_logistics_round_trip(
     finally:
         _assert_disposable_test_database()
         with SessionLocal() as session:
+            session.execute(
+                delete(Transaction).where(Transaction.group_id == group_id)
+            )
             group_record = session.scalar(select(Group).where(Group.id == group_id))
             if group_record is not None:
                 session.delete(group_record)
