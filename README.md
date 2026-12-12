@@ -157,7 +157,7 @@ py -m pytest tests/test_postgres_integration.py
 
 The test refuses database names not ending in `_test` and deletes only the group it creates.
 
-GitHub Actions runs the backend suite against PostgreSQL 16 after applying migrations. Its frontend job runs lint, type-checking, unit tests, the production build, and the Playwright browser flow.
+On GitHub pushes and pull requests, Actions runs the backend suite against PostgreSQL 16 after applying migrations. Its frontend job runs lint, type-checking, unit tests, the production build, and the Playwright browser flow.
 
 Run the mobile browser workflow and keyboard-dialog checks (install the browser once if needed):
 
