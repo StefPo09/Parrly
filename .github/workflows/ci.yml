@@ -31,8 +31,6 @@ jobs:
           --health-retries 5
     env:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/parrly_test
-      PARRLY_ALLOWED_ORIGINS: https://parrly.example
-      PARRLY_ENVIRONMENT: production
       PARRLY_RUN_POSTGRES_INTEGRATION: "1"
     steps:
       - uses: actions/checkout@v4
