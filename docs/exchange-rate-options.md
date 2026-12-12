@@ -22,12 +22,10 @@ Parrly records a transaction's currency and exchange-rate snapshot at entry. For
 - Cache by currency pair and quote date only within the provider's licensing/usage rules. Bound cache age and expose stale quotes to the user rather than presenting them as fresh.
 - Add provider timeout, throttling, unavailable-provider, stale-cache, precision, and offline tests before enabling it by default.
 
-## Decisions required before implementation
+## Decision for the current product scope
 
-1. Is automatic FX lookup worth adding, or is manual entry adequate for Parrly's audience?
-2. Which provider, supported currencies, attribution, and usage/license terms are acceptable?
-3. Should rates be current-at-entry or tied to the expense date?
-4. What cache lifetime/staleness threshold is acceptable, and may the user proceed with a stale quote?
-5. Should automatic quotes be the default, with manual rates always available?
+Keep manual exchange-rate entry; do not integrate a live FX provider in this roadmap. This keeps expense creation available offline and avoids choosing a data source, attribution/license terms, stale-quote policy, and rate timing without a clear product need. For non-base-currency transactions, retain the user-entered rate and override flag as an immutable transaction-time snapshot. Base-currency transactions continue to use a rate of one.
 
-No provider or automatic behavior is selected by this brief. Do not make expense entry depend on the network.
+This is an intentional product-scope decision, not an assumption that manual rates are always ideal. Revisit provider-backed quotes only if users need them; then choose supported pairs, quote timing, provider/license/attribution, bounded cache and stale-rate behavior, and failure UX as one decision. Any future quote must remain optional, support manual override, and never recalculate historical balances.
+
+The current transaction form and backend tests cover manual-rate persistence and conversion from the saved transaction snapshot (`backend/tests/test_group_api.py`, `backend/tests/test_repositories.py`).
