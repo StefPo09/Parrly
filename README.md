@@ -122,6 +122,10 @@ The Alembic migrations create:
 
 The repository validates that payer allocations and shares each total the transaction amount and belong to the same group. Group balance reads convert allocations with the saved exchange-rate snapshot and return integer minor units in the group's base currency. For non-base expenses, the expense form accepts a manual rate expressed as one transaction-currency unit to group-base units; Parrly does not fetch rates. Members with transaction history cannot be deleted; there is no member-delete endpoint, so old allocations remain attached to their original member. The dashboard persists the current group ID and latest group snapshot in browser local storage. The group’s invite token is used in `/join/<token>` links; invitees can preview the group and join under a display name without an account. Invitees can read the group preview before joining; a successful join returns a group-scoped editing credential. Credentials are stored in browser local storage, so anyone with access to that browser profile can use the credential. Group-wide editing remains shared among members; account login and individual read/edit roles are not implemented. The creator can revoke a link-joined member’s credential without deleting their ledger history.
 
+## Current product-scope decisions
+
+Keep account-free, group-scoped capabilities and owner/member permissions; do not add personal accounts or per-member viewer roles until recovery or individual access is a confirmed requirement. Keep exchange rates manually entered and saved with each transaction; do not make expense entry depend on a rate provider. See [identity and member access](docs/identity-access-options.md) and [exchange-rate integration](docs/exchange-rate-options.md) for the decisions, trade-offs, and conditions for revisiting them.
+
 ## Tests and checks
 
 Run the backend tests:
