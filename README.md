@@ -140,6 +140,18 @@ npm exec --yes --package=tsx -- tsx --test src/core/splits.test.ts src/core/sett
 
 The backend tests include API integration flows for group creation, members, expenses, settlements, checklist/notes, access control, and zeroed balances after recording payment. The frontend sync tests exercise IndexedDB replay and keep permanent client errors blocked until the user explicitly discards the failed change.
 
+The optional PostgreSQL integration test runs against a disposable database after migrations. Set `DATABASE_URL` to a test database whose name ends in `_test`, apply migrations, then enable the guard and run the test:
+
+```powershell
+cd backend
+$env:DATABASE_URL = "postgresql+psycopg://postgres:postgres@localhost:5432/parrly_test"
+$env:PARRLY_RUN_POSTGRES_INTEGRATION = "1"
+py -m alembic upgrade head
+py -m pytest tests/test_postgres_integration.py
+```
+
+The test refuses database names not ending in `_test` and deletes only the group it creates.
+
 Run the mobile browser workflow and keyboard-dialog checks (install the browser once if needed):
 
 ```powershell
